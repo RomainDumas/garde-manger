@@ -12,12 +12,13 @@
   let qty = null;
   let canAdd = false;
   if (uid) {
-    const bag = [...document.querySelectorAll('.pdp-add-to-cart[data-pid], .product-button__bag[data-pid]')].find((e) => e.dataset.pid === uid && outsideMini(e));
-    const inc = [...document.querySelectorAll('.product-button__inc')].find((e) => e.dataset.id === uid && outsideMini(e));
+    const pick = (list) => list.find((e) => e.offsetParent) || list[0]; // la mise en page affichée
+    const bag = pick([...document.querySelectorAll('.pdp-add-to-cart[data-pid], .product-button__bag[data-pid]')].filter((e) => e.dataset.pid === uid && outsideMini(e)));
+    const inc = pick([...document.querySelectorAll('.product-button__inc')].filter((e) => e.dataset.id === uid && outsideMini(e)));
     canAdd = vis(bag) || vis(inc);
     qty = 0;
     if (vis(inc)) {
-      const input = (bag || inc).closest('fieldset, form, [class*="actions"]')?.querySelector('input[name="Quantity"]');
+      const input = inc.closest('fieldset, form, [class*="actions"]')?.querySelector('input[name="Quantity"]');
       if (input) qty = Number(input.value) || 0;
     } else {
       const mini = [...document.querySelectorAll('[class*="mini"] .product-button__inc')].find((e) => e.dataset.id === uid);

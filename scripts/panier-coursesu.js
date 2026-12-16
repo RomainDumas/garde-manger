@@ -15,11 +15,13 @@ async ({ target }) => {
     const want = Math.max(1, Math.min(20, Number(target) || 1));
 
     const outsideMini = (e) => !e.closest('[class*="mini"]');
-    const bag = () => [...document.querySelectorAll('.pdp-add-to-cart[data-pid], .product-button__bag[data-pid]')]
-      .find((e) => e.dataset.pid === uid && outsideMini(e));
-    const inc = () => [...document.querySelectorAll('.product-button__inc')]
-      .find((e) => e.dataset.id === uid && outsideMini(e));
-    const box = () => (bag() || inc())?.closest('fieldset, form, [class*="actions"]');
+    // La fiche existe en plusieurs mises en page (ordinateur, tablette…) : on prend le bouton affiché
+    const pick = (list) => list.find((e) => e.offsetParent) || list[0];
+    const bag = () => pick([...document.querySelectorAll('.pdp-add-to-cart[data-pid], .product-button__bag[data-pid]')]
+      .filter((e) => e.dataset.pid === uid && outsideMini(e)));
+    const inc = () => pick([...document.querySelectorAll('.product-button__inc')]
+      .filter((e) => e.dataset.id === uid && outsideMini(e)));
+    const box = () => { const i = inc(); return (i && i.offsetParent ? i : bag() || i)?.closest('fieldset, form, [class*="actions"]'); };
     // Quantité au panier : le champ « Quantity » de la fiche, sinon celui du mini-panier
     const qty = () => {
       const i = inc();
