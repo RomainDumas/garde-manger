@@ -1,5 +1,5 @@
-// À exécuter (javascript_tool de Claude in Chrome) sur une fiche produit Courses U.
-// Renvoie les infos du produit, à passer telles quelles à : node scripts/panier.mjs complete <id>
+// Lit une fiche produit Courses U (exécuté par la tablette Android dans son Courses U intégré).
+// Renvoie les infos du produit ; la tablette Android les enregistre avec set_item_info
 (() => {
   const p = [...document.querySelectorAll('script[type="application/ld+json"]')]
     .map((s) => { try { return JSON.parse(s.textContent); } catch { return {}; } })

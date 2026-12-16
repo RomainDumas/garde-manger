@@ -1,11 +1,12 @@
 # 🥫 Garde-manger
 
-Une appli pour suivre vos stocks d'aliments sur iPad. Elle détecte les produits en stock critique, et Claude ajoute ensuite ces produits à votre panier **Courses U**.
+Une appli Android pour tablette fixée au mur : elle suit le stock de vos aliments et, quand un aliment « en rachat automatique »
+atteint son seuil, elle l'ajoute **toute seule** à votre panier **Courses U**, en arrière-plan. Vous n'avez plus qu'à valider la commande.
 
-- C'est une **PWA** : elle s'installe sur l'iPad depuis Safari, sans App Store, et c'est gratuit.
-- Les **données** sont stockées dans **Supabase** (offre gratuite) et synchronisées en temps réel entre les appareils du foyer.
-- L'appli est **hébergée** sur **GitHub Pages** (gratuit).
-- Pour **remplir le panier**, Claude utilise Chrome sur votre Mac.
+- L'appli Android (dossier [`android/`](android/)) affiche l'appli web en plein écran et embarque un Courses U intégré, où vous êtes connecté.
+- Les **données** sont stockées dans **Supabase** (offre gratuite) et synchronisées en temps réel : vous pouvez aussi consulter
+  et modifier le stock depuis un téléphone ou un ordinateur, à l'adresse de l'appli web.
+- L'appli web est **hébergée** sur **GitHub Pages** (gratuit).
 
 Vous pouvez essayer l'appli tout de suite en **mode démo** (les données restent sur l'appareil), sans rien configurer.
 
@@ -22,48 +23,35 @@ Vous pouvez essayer l'appli tout de suite en **mode démo** (les données resten
    - la clé **anon** (ou *publishable*). Ne prenez **jamais** la clé `service_role` / *secret*.
 
 > Facultatif : renseignez l'URL et la clé dans [`config.js`](config.js). Les appareils du foyer n'auront alors à saisir que l'email et le mot de passe.
+> L'URL et la clé sont aussi inscrites dans `android/app/src/main/java/fr/gardemanger/Automation.java`.
 
 > L'offre gratuite de Supabase met le projet en pause après 7 jours sans aucune activité. Si cela arrive, il suffit de le réactiver depuis le tableau de bord.
 
-## 2. Mettre l'appli en ligne avec GitHub Pages
+## 2. Mettre l'appli web en ligne avec GitHub Pages
 
-1. Sur GitHub, créez un dépôt (par exemple `garde-manger`). Il peut être public : il ne contient aucun secret, car `.env.local` est ignoré.
-2. Depuis ce dossier :
-   ```bash
-   git init && git add . && git commit -m "Garde-manger"
-   git branch -M main
-   git remote add origin https://github.com/<votre-compte>/garde-manger.git
-   git push -u origin main
-   ```
+1. Sur GitHub, créez un dépôt (par exemple `garde-manger`). Il peut être public : il ne contient aucun secret.
+2. Poussez ce dossier sur la branche `main`.
 3. Sur GitHub, allez dans **Settings → Pages → Source : Deploy from a branch**, choisissez **main** et **/ (root)**, puis **Save**.
-4. Après environ une minute, l'appli est disponible sur `https://<votre-compte>.github.io/garde-manger/`.
+4. Après environ une minute, l'appli est disponible sur `https://<votre-compte>.github.io/garde-manger/`
+   (adresse inscrite dans `MainActivity.java`, constante `APP_URL`).
 
-Pour chaque mise à jour, incrémentez `VERSION` dans `sw.js`, puis faites `git commit` et `git push`.
+Pour chaque mise à jour de l'appli web, incrémentez `VERSION` dans `sw.js`, puis faites `git commit` et `git push`.
 
-## 3. Installer sur l'iPad
+## 3. Installer l'appli sur la tablette Android
 
-1. Ouvrez l'adresse GitHub Pages dans **Safari**.
-2. Touchez **Partager** puis **Sur l'écran d'accueil**.
-3. Lancez l'appli depuis l'icône. Saisissez l'URL et la clé Supabase (sauf si elles sont déjà dans `config.js`), puis l'email et le mot de passe du foyer.
+1. Construire l'APK (Java 17 et SDK Android 35) :
+   ```bash
+   cd android && ./gradlew assembleRelease
+   ```
+   Le fichier est `android/app/build/outputs/apk/release/app-release.apk` (copié aussi en `GardeManger.apk` à la racine, non versionné).
+2. Copiez l'APK sur la tablette (câble USB, Google Drive, mail) et ouvrez-le ; autorisez l'installation depuis cette source.
+3. Ouvrez **Garde-manger** et connectez-vous avec l'email et le mot de passe du foyer.
+4. ⚙️ → **Tablette Android** → **Activer sur cette tablette**.
+5. ⚙️ → **Ouvrir Courses U (connexion)** : connectez-vous à votre compte U et choisissez votre magasin drive, puis **Fermer**.
+6. Sur une Samsung : **Paramètres → Batterie → Protéger la batterie** (charge limitée à 80-85 %), la tablette restant toujours branchée.
 
-Faites de même sur les autres appareils du foyer : iPhone, Mac, etc.
-
-## 4. Laisser Claude remplir le panier Courses U
-
-À faire une seule fois, sur le Mac :
-
-1. Dans l'appli, ouvrez **Réglages → Jeton pour Claude → Générer un jeton**, puis copiez-le.
-2. Dans ce dossier, copiez `.env.example` en `.env.local` et remplissez-le : URL Supabase, clé anon et jeton.
-3. Installez l'extension **Claude in Chrome**. Dans Chrome, connectez-vous à <https://www.coursesu.com> et choisissez votre magasin drive.
-
-Ensuite, à chaque fois, ouvrez Claude dans ce dossier et dites :
-
-> **remplis mon panier U**
-
-Claude lit la liste « À racheter » et ajoute chaque produit dans votre Chrome. Il retient le produit U choisi pour les fois suivantes, puis marque les aliments « Dans le panier » dans l'appli. **Vous validez le créneau et payez vous-même.**
-Quand les courses sont arrivées, utilisez l'onglet **À racheter** puis **Courses reçues**. Les stocks se remettent à niveau.
-
-Le jeton ne donne accès qu'à la liste de courses et au statut panier. Pour le révoquer, il suffit d'en générer un nouveau.
+L'APK est signé avec la clé de développement de ce Mac (`~/.android/debug.keystore`) : une nouvelle version s'installe
+par-dessus tant que cette clé est conservée.
 
 ---
 
@@ -72,61 +60,41 @@ Le jeton ne donne accès qu'à la liste de courses et au statut panier. Pour le 
 | Onglet | Rôle |
 |---|---|
 | **Stock** | Tuiles photo rangées par rayon : **−** quand vous consommez, **+** quand vous rangez, **⋯** pour la fiche. |
-| **À racheter** | Ce qui manque (avec « 1 sur 2 au panier » si c'est partiel), puis ce qui est déjà au panier Courses U. |
+| **À racheter** | Ce qui manque (avec « 1 sur 2 au panier » si c'est partiel), puis ce qui est déjà au panier Courses U, et un total estimé. |
 | **Péremption** | Les aliments triés par date, avec une alerte avant la date limite (3 jours par défaut, réglable). |
 
-- **Rachat automatique** (par défaut) : dès qu'un aliment devient critique, il passe en « ⏳ Ajout auto » et Claude l'ajoute au panier Courses U depuis le Mac, à la prochaine vérification planifiée. La bannière vous le signale et propose « L'ajouter moi-même » pour ne pas attendre.
-- **Produits occasionnels** : décochez « Rachat automatique » dans la fiche. Ils sont seulement signalés « Stock bas » (section à part dans À racheter), jamais ajoutés automatiquement.
-- **Caméra** : le scanner et les photos utilisent la caméra avant (iPad fixé au mur) ; modifiable dans Réglages.
-- **Pas de doublon** : un aliment déjà au panier l'affiche partout (« 🛒 Au panier ×1 », ou « 🛒 1 sur 2 » s'il en manque), avec l'heure d'ajout ; la bannière dit alors « déjà dans le panier ». Les ajouts faits sur un autre appareil ou par Claude s'affichent en direct.
-- **📷 Scanner** : produit connu → fiche rapide ; sinon, fiche pré-remplie via [Open Food Facts](https://fr.openfoodfacts.org) (nom, marque, photo). Dans la fiche, **📷 Photo** permet aussi de photographier le produit.
+- **Rachat automatique** (par défaut) : dès qu'un aliment atteint son seuil, la tablette l'ajoute au panier Courses U dans les
+  30 secondes, en arrière-plan. Elle regarde d'abord le vrai panier et n'ajoute que ce qui manque (jusqu'à la quantité cible,
+  ou la « quantité à commander »). **Elle ne valide jamais la commande** : créneau et paiement restent à faire par vous.
+- **Lien Courses U** : indispensable pour le rachat automatique (sans lien, l'aliment est seulement signalé). Collez l'URL de la
+  fiche produit : la tablette complète nom, marque, rayon, code-barres, unité, photo et prix dans les 30 secondes, sans toucher
+  à ce que vous avez saisi. En attendant, la tuile affiche « ⏳ Infos U à venir ».
+- **Produits occasionnels** : décochez « Rachat automatique » dans la fiche. Ils sont seulement signalés « Stock bas ».
+- **Connexion Courses U** : si la session expire ou si une vérification anti-robot apparaît, un bandeau rouge s'affiche.
+  Touchez-le, connectez-vous : le panneau se referme tout seul et l'ajout automatique reprend.
+- **« Ajouter sur U »** sur une tuile ouvre Courses U dans l'appli pour ajouter vous-même : dès que la quantité augmente
+  dans le panier, la tuile est marquée et le panneau se referme.
+- **Journal** : ⚙️ → Tablette Android montre ce que la tablette a fait (fiches complétées, ajouts au panier, erreurs).
+- **Pas de doublon** : un aliment déjà au panier l'affiche partout (« 🛒 Au panier ×1 », ou « 🛒 1 sur 2 » s'il en manque).
+- **Courses reçues** : dans À racheter, remet les stocks à niveau quand la commande est arrivée.
+- **📷 Scanner** (caméra avant) : produit connu → fiche rapide ; sinon fiche pré-remplie via [Open Food Facts](https://fr.openfoodfacts.org).
 - **Suivi en quantité** : critique quand le stock ≤ seuil ; on commande `cible − stock` (ou la « quantité à commander » sans cible).
 - **Suivi en niveau** : − / + font passer Plein → Moyen → Bas → Vide ; critique au niveau choisi.
-- **Lien Courses U** : collez seulement l'URL de la fiche produit (le nom devient facultatif). Claude recopie nom, marque, rayon, code-barres, unité, photo et prix — sans toucher à ce que vous avez saisi — chaque jour à 11 h et 20 h (Mac allumé, app Claude et Chrome ouverts) ou dès que vous lui dites « complète les fiches ».
-- **Favori « Envoyer au Garde-manger »** (iPad, Safari) : sur une fiche produit Courses U, touchez ce favori ; l'appli s'ouvre et crée la fiche (pré-remplie, à régler puis enregistrer) ou complète celle qui a le même lien ou code-barres — tout de suite, sans Claude. Installation : Réglages ⚙️ → « Copier le favori », puis suivez les 3 étapes affichées. En attendant, la tuile affiche « ⏳ Infos U à venir ». Avec les prix, l'onglet À racheter affiche un total estimé.
 
-> Après une mise à jour de l'appli, relancez [`supabase/schema.sql`](supabase/schema.sql) dans le SQL Editor : il ajoute ce qui manque sans toucher à vos données.
+> Après une mise à jour, relancez [`supabase/schema.sql`](supabase/schema.sql) dans le SQL Editor : il ajoute ce qui manque sans toucher à vos données.
 
 ## Fichiers
 
 | Fichier | Rôle |
 |---|---|
-| `index.html`, `styles.css`, `app.js` | L'appli |
-| `config.js` | Réglages par défaut (URL et clé Supabase facultatives) |
-| `sw.js`, `manifest.webmanifest`, `icons/` | Installation et fonctionnement hors ligne |
-| `supabase/schema.sql` | Tables, sécurité (RLS) et fonctions pour Claude |
-| `scripts/panier.mjs` | Outil en ligne de commande utilisé par Claude pour la liste et le statut panier |
-| `CLAUDE.md` | Procédure suivie par Claude pour remplir le panier |
+| `index.html`, `styles.css`, `app.js` | L'appli web (affichée par la tablette) |
+| `config.js` | Réglages par défaut (URL et clé Supabase) |
+| `sw.js`, `manifest.webmanifest`, `icons/` | Fonctionnement hors ligne |
+| `android/` | Appli Android : affichage plein écran, Courses U intégré, automatisation toutes les 30 s |
+| `scripts/extract-coursesu.js` | Lit une fiche produit Courses U (nom, marque, prix, photo…) |
+| `scripts/panier-coursesu.js` | Met un produit au panier en cliquant les boutons de la fiche |
+| `scripts/etat-coursesu.js` | Lit l'état d'une page Courses U (quantité au panier, connexion, magasin) |
+| `supabase/schema.sql` | Tables, sécurité (RLS) et fonctions utilisées par la tablette |
 
-## Extension Chrome (Mac) : fiches complétées en 30 secondes
-
-Le dossier `extension/` contient une extension Chrome qui, tant que Chrome est ouvert, vérifie toutes les 30 s
-s'il y a des fiches avec un lien Courses U à compléter, ouvre la fiche en arrière-plan, recopie les infos et referme l'onglet.
-Elle ne touche jamais au panier ; une page de vérification anti-robot est ignorée (nouvel essai une heure plus tard).
-
-1. Chrome → `chrome://extensions` → activer **Mode développeur** → **Charger l'extension non empaquetée** → choisir le dossier `extension`.
-2. Cliquer sur l'icône de l'extension, coller le jeton Claude (valeur `GM_AGENT_TOKEN` de `.env.local`), **Enregistrer**.
-3. Le journal de l'extension montre les fiches complétées. Après une mise à jour du dossier, cliquer sur ↻ dans `chrome://extensions`.
-
-`extension/extract-coursesu.js` est une copie de `scripts/extract-coursesu.js` : modifier les deux ensemble.
-
-## Tablette Android autonome (dossier `android/`)
-
-Appli Android qui affiche le Garde-manger en plein écran (écran toujours allumé) et embarque un Courses U intégré.
-Toutes les 30 s, elle :
-- complète les fiches qui ont un lien Courses U ;
-- met au panier Courses U les aliments en rachat automatique devenus critiques **qui ont un lien Courses U**
-  (elle clique « Ajouter à mon panier » puis « + » sur la fiche produit, jusqu'à la quantité à commander) ;
-- ne valide jamais la commande. Si Courses U demande une connexion ou une vérification anti-robot, un bandeau rouge
-  s'affiche : touchez-le, connectez-vous ou passez la vérification ; le panneau se referme tout seul une fois connecté
-  avec le magasin choisi.
-- « Ajouter sur U » sur une tuile ouvre Courses U dans l'appli : dès que la quantité augmente dans le panier, la tuile est marquée
-  et le panneau se referme tout seul (sinon, à la fermeture, l'appli demande combien ont été ajoutés).
-
-Les scripts lus sur les pages Courses U (`scripts/extract-coursesu.js`, `scripts/panier-coursesu.js`) sont téléchargés depuis
-GitHub Pages : une correction de ces scripts ne demande pas de réinstaller l'appli.
-
-Installation : construire l'APK (`cd android && ./gradlew assembleRelease`, Java 17 + SDK Android 35), le copier sur la tablette
-et l'ouvrir (autoriser l'installation depuis cette source). Dans l'appli : se connecter, ⚙️ → « Tablette Android » →
-**Activer sur cette tablette**, puis **Ouvrir Courses U** pour se connecter et choisir le magasin.
-Sur une Samsung : Paramètres → Batterie → « Protéger la batterie » (charge limitée à 80-85 %) pour un usage toujours branché.
+Les trois scripts `scripts/*-coursesu.js` sont téléchargés par la tablette depuis GitHub Pages (relus toutes les heures) :
+si Courses U change ses pages, on les corrige et on publie, sans réinstaller l'appli.
