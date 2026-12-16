@@ -82,7 +82,7 @@ Le jeton ne donne accès qu'à la liste de courses et au statut panier. Pour le 
 - **📷 Scanner** : produit connu → fiche rapide ; sinon, fiche pré-remplie via [Open Food Facts](https://fr.openfoodfacts.org) (nom, marque, photo). Dans la fiche, **📷 Photo** permet aussi de photographier le produit.
 - **Suivi en quantité** : critique quand le stock ≤ seuil ; on commande `cible − stock` (ou la « quantité à commander » sans cible).
 - **Suivi en niveau** : − / + font passer Plein → Moyen → Bas → Vide ; critique au niveau choisi.
-- **Lien Courses U** : collez seulement l'URL de la fiche produit (le nom devient facultatif). Claude recopie nom, marque, rayon, code-barres, unité, photo et prix — sans toucher à ce que vous avez saisi — le vendredi ou quand vous lui dites « complète les fiches ». En attendant, la tuile affiche « ⏳ Infos U à venir ». Avec les prix, l'onglet À racheter affiche un total estimé.
+- **Lien Courses U** : collez seulement l'URL de la fiche produit (le nom devient facultatif). Claude recopie nom, marque, rayon, code-barres, unité, photo et prix — sans toucher à ce que vous avez saisi — chaque jour à 11 h et 20 h (Mac allumé, app Claude et Chrome ouverts) ou dès que vous lui dites « complète les fiches ». En attendant, la tuile affiche « ⏳ Infos U à venir ». Avec les prix, l'onglet À racheter affiche un total estimé.
 
 > Après une mise à jour de l'appli, relancez [`supabase/schema.sql`](supabase/schema.sql) dans le SQL Editor : il ajoute ce qui manque sans toucher à vos données.
 
