@@ -16,15 +16,15 @@
   --shadow: 0 1px 2px rgba(0,0,0,.05), 0 2px 8px rgba(0,0,0,.04);
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
-  color-scheme: light dark;
+  color-scheme: light;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #121514; --card: #1c211f; --text: #e8ece9; --muted: #98a29c; --line: #2c3330;
-    --brand: #3fb47a; --brand-soft: #1b3428; --warn: #e79a4c; --warn-soft: #3a2a17;
-    --crit: #f0705f; --crit-soft: #3d1f1c; --blue: #6aa6e8; --blue-soft: #1a2a3c;
-    --shadow: none;
-  }
+/* Interface sombre : réglages ⚙️ (sinon le réglage de l'appareil) */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #121514; --card: #1c211f; --text: #e8ece9; --muted: #98a29c; --line: #2c3330;
+  --brand: #3fb47a; --brand-soft: #1b3428; --warn: #e79a4c; --warn-soft: #3a2a17;
+  --crit: #f0705f; --crit-soft: #3d1f1c; --blue: #6aa6e8; --blue-soft: #1a2a3c;
+  --shadow: none;
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -102,7 +102,7 @@ main { max-width: 1100px; margin: 0 auto; padding: 16px 20px; }
   aspect-ratio: 1 / 0.82; display: grid; place-items: center; background: #fff; font-size: 54px;
   border-bottom: 1px solid var(--line); overflow: hidden;
 }
-@media (prefers-color-scheme: dark) { .tile-img { background: #262c29; } }
+:root[data-theme="dark"] .tile-img { background: #262c29; }
 .tile-img img { width: 100%; height: 100%; object-fit: contain; padding: 8px; }
 .tile-more {
   position: absolute; top: 6px; right: 6px; width: 38px; height: 38px; border-radius: 50%; border: 0;
@@ -280,3 +280,13 @@ label.check input { width: 24px; min-height: 24px; height: 24px; flex: none; mar
 .android-log { list-style: none; padding: 0; margin: 8px 0 0; font-size: 13px; max-height: 220px; overflow: auto; }
 .android-log li { padding: 4px 0; border-top: 1px solid var(--line, #e5e5e5); }
 .android-log time { color: var(--muted); margin-right: 6px; }
+
+/* Interrupteur (réglages) */
+.switch-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 6px 0; cursor: pointer; }
+.switch { position: relative; width: 52px; height: 30px; flex: none; }
+.switch input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.switch span { position: absolute; inset: 0; border-radius: 99px; background: var(--line); transition: background .2s; }
+.switch span::after { content: ''; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: transform .2s; }
+.switch input:checked + span { background: var(--brand); }
+.switch input:checked + span::after { transform: translateX(22px); }
+.switch input:focus-visible + span { outline: 2px solid var(--brand); outline-offset: 2px; }

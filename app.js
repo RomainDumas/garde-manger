@@ -135,6 +135,12 @@ function loadConfig() {
   if (!c.mode && c.supabaseUrl && c.supabaseKey) c.mode = 'supabase';
   return c;
 }
+// Thème : « dark » ou « light » choisi dans les réglages, sinon celui de l'appareil
+const systemDark = matchMedia('(prefers-color-scheme: dark)');
+const isDark = () => (state.cfg.theme ? state.cfg.theme === 'dark' : systemDark.matches);
+function applyTheme() { document.documentElement.dataset.theme = isDark() ? 'dark' : 'light'; }
+systemDark.addEventListener('change', () => { if (!state.cfg.theme) applyTheme(); });
+
 function saveConfig(changes) {
   localStorage.setItem('gm.config', JSON.stringify({ ...savedConfig(), ...changes }));
   state.cfg = loadConfig();
@@ -1124,6 +1130,8 @@ function openSettings() {
           <option value="environment" ${c.camera === 'environment' ? 'selected' : ''}>Arrière</option></select></label>
         <label class="grow">Recherche Courses U ({q} = texte recherché)<input type="url" data-cfg="searchUrl" value="${esc(c.searchUrl)}"></label>
       </div>
+      <label class="switch-row"><span>🌙 Interface sombre</span>
+        <span class="switch"><input type="checkbox" data-theme-switch ${isDark() ? 'checked' : ''}><span></span></span></label>
     </section>
 ${window.GMAndroid ? `<section class="settings-section">
       <h3>📱 Tablette Android</h3>
@@ -1151,6 +1159,7 @@ ${window.GMAndroid ? `<section class="settings-section">
   body.onchange = async (e) => {
     const k = e.target.dataset.cfg;
     if (k) { saveConfig({ [k]: k === 'alertDays' ? num(e.target.value, 3) : e.target.value.trim() }); renderView(); toast('Réglage enregistré'); }
+    if (e.target.matches('[data-theme-switch]')) { saveConfig({ theme: e.target.checked ? 'dark' : 'light' }); applyTheme(); }
     if (e.target.dataset.set === 'import') importFile(e.target.files[0]);
     if (e.target.dataset.android) window.GMAndroid.setOption(e.target.dataset.android, e.target.checked);
   };

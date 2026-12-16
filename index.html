@@ -8,6 +8,15 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Garde-manger">
   <meta name="theme-color" content="#1f7a4d">
+  <script>
+    // Thème choisi dans les réglages (sinon celui de l'appareil), appliqué avant l'affichage
+    (function () {
+      var t = null;
+      try { t = JSON.parse(localStorage.getItem('gm.config') || '{}').theme; } catch (e) {}
+      if (t !== 'dark' && t !== 'light') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      document.documentElement.dataset.theme = t;
+    })();
+  </script>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icons/icon-180.png">
   <link rel="icon" type="image/png" href="icons/icon-192.png">
