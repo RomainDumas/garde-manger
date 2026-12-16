@@ -384,6 +384,10 @@ function renderShell() {
       <button data-view="expiry">Péremption <span class="count warn" id="c-exp"></span></button>
     </nav>
     <div class="actions">
+      <div class="hsearch">
+        <input class="search" type="search" placeholder="Rechercher un aliment, une marque…" aria-label="Rechercher" tabindex="-1">
+        <button class="icon-btn" data-act="search" aria-label="Rechercher" title="Rechercher">🔍</button>
+      </div>
       <a class="icon-btn" href="https://www.coursesu.com/" target="_blank" rel="noopener" aria-label="Ouvrir Courses U (vérifier la connexion)" title="Ouvrir Courses U">🛒</a>
       <button class="icon-btn" data-act="scan" aria-label="Scanner un code-barres" title="Scanner">📷</button>
       <button class="icon-btn" data-act="settings" aria-label="Réglages" title="Réglages">⚙️</button>
@@ -393,8 +397,21 @@ function renderShell() {
   <main><div id="toolbar"></div><div id="content"></div></main>`;
   root.onclick = onClick;
   root.oninput = (e) => {
-    if (e.target.matches('.search')) { state.q = e.target.value; renderContent(); }
+    if (e.target.matches('.search')) {
+      state.q = e.target.value;
+      if (state.q && state.view !== 'stock') { // la recherche porte sur le stock
+        state.view = 'stock';
+        localStorage.setItem('gm.view', state.view);
+        return renderView();
+      }
+      renderContent();
+    }
   };
+  root.onkeydown = (e) => { if (e.key === 'Escape' && e.target.matches('.search')) toggleSearch(false, true); };
+  root.addEventListener('focusout', (e) => {
+    // Barre vide et on clique ailleurs : elle se replie
+    if (e.target.matches('.search') && !e.target.value && !e.relatedTarget?.closest('.hsearch')) setTimeout(() => toggleSearch(false), 120);
+  });
   toolbarView = null;
 }
 
@@ -417,7 +434,6 @@ function renderToolbar() {
   const tb = $('#toolbar');
   if (state.view === 'stock') {
     tb.innerHTML = `<div class="toolbar">
-      <input class="search" type="search" placeholder="Rechercher un aliment, une marque, un code-barres…" value="${esc(state.q)}">
       <div class="filter-wrap">
         <button class="btn filter-btn" data-act="filter" aria-label="Trier et filtrer" aria-expanded="false" title="Trier et filtrer">
           <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M3 5h18l-7 8.5V19l-4 2v-7.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
@@ -453,6 +469,22 @@ function renderChips() {
   const btn = document.querySelector('.filter-btn');
   btn.classList.toggle('on', active);
   $('#filter-label').textContent = active ? (chips.find(([v]) => v === state.cat)?.[1] || '') : '';
+}
+
+// Loupe de l'en-tête : la barre se déploie vers la gauche, « Garde-manger » s'efface
+function toggleSearch(open, clear = false) {
+  const top = document.querySelector('.topbar');
+  const input = document.querySelector('.hsearch .search');
+  if (!top || !input) return;
+  const show = open ?? !top.classList.contains('searching');
+  if (!show && input.value && !clear) return; // une recherche en cours reste affichée
+  top.classList.toggle('searching', show);
+  input.tabIndex = show ? 0 : -1;
+  if (show) setTimeout(() => input.focus(), 60);
+  else {
+    if (clear || input.value) { input.value = ''; state.q = ''; renderContent(); }
+    input.blur();
+  }
 }
 
 function toggleFilter(open) {
@@ -620,6 +652,10 @@ async function onClick(e) {
     return renderView();
   }
   if (t.dataset.act === 'filter') return toggleFilter();
+  if (t.dataset.act === 'search') {
+    const top = document.querySelector('.topbar');
+    return toggleSearch(!top.classList.contains('searching'), true);
+  }
 
   const id = t.closest('[data-id]')?.dataset.id;
   const it = id ? state.items.find((x) => x.id === id) : null;
@@ -836,7 +872,7 @@ function openItem(it, prefill = {}) {
   const f = $('#item-form');
   f.reset();
   f.dataset.extra = '';
-  const data = it ? { ...it } : normalize({ qty: 1, threshold: 1, ...prefill });
+  const data = it ? { ...it } : normalize({ qty: 1, threshold: 0, ...prefill });
   f.elements.auto_reorder.checked = data.auto_reorder !== false;
   f.dataset.status = data.cart_status || 'none';
   f.dataset.uurl = data.u_url || '';

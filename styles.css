@@ -57,6 +57,21 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .tabs .count.warn { background: var(--warn); }
 .tabs .count:empty, .tabs .count[data-n="0"] { display: none; }
 .actions { display: flex; gap: 6px; }
+.brand { max-width: 260px; overflow: hidden; transition: max-width .35s ease, opacity .25s ease; }
+.topbar.searching .brand { max-width: 0; opacity: 0; }
+.topbar { transition: column-gap .35s ease; }
+.topbar.searching { column-gap: 0; }
+/* Recherche repliée derrière la loupe, déployée vers la gauche */
+.hsearch { display: flex; align-items: center; }
+.hsearch .search {
+  width: 0; min-width: 0; padding: 11px 0; border-width: 0; opacity: 0; margin-right: 0; flex: none;
+  transition: width .35s ease, padding .35s ease, opacity .25s ease, margin .35s ease;
+}
+.topbar.searching .hsearch .search {
+  width: clamp(180px, 26vw, 340px); padding: 10px 14px; border-width: 1px; opacity: 1; margin-right: 6px;
+}
+.topbar.searching .hsearch .icon-btn { background: var(--text); color: var(--bg); border-color: var(--text); }
+@media (prefers-reduced-motion: reduce) { .brand, .hsearch .search, .topbar { transition: none; } }
 .icon-btn {
   width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--card);
   font-size: 20px; cursor: pointer; display: grid; place-items: center;
@@ -66,6 +81,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 @media (max-width: 760px) {
   .topbar { grid-template-columns: 1fr auto; }
   .tabs { grid-column: 1 / -1; grid-row: 2; justify-self: stretch; }
+  .topbar.searching .hsearch .search { width: calc(100vw - 260px); }
   .tabs button { flex: 1; justify-content: center; padding: 7px 8px; }
 }
 
