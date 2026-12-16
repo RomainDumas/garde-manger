@@ -58,7 +58,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .actions { display: flex; gap: 6px; }
 /* Recherche permanente entre les onglets et les boutons */
 .hsearch { position: relative; display: flex; align-items: center; min-width: 0; }
-.hsearch-icon { position: absolute; left: 12px; font-size: 16px; opacity: .6; pointer-events: none; }
+.hsearch-icon { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); font-size: 16px; line-height: 1; opacity: .6; pointer-events: none; }
 .hsearch .search { flex: 1 1 auto; width: 100%; min-width: 0; padding: 10px 14px 10px 38px; }
 .icon-btn {
   width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--card);
