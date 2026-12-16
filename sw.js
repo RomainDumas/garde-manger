@@ -1,6 +1,6 @@
 // Service worker : l'appli s'ouvre même hors ligne.
 // Changez VERSION à chaque mise en ligne pour forcer la mise à jour du cache.
-const VERSION = 'gm-v14';
+const VERSION = 'gm-v15';
 const SHELL = [
   './', './index.html', './styles.css', './app.js', './config.js', './manifest.webmanifest',
   './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png',
@@ -28,7 +28,7 @@ self.addEventListener('fetch', (e) => {
   // « no-cache » : on revalide auprès de GitHub Pages au lieu de reprendre une copie de moins de 10 min.
   if (url.origin === location.origin) {
     e.respondWith(
-      fetch(req, req.mode === 'navigate' ? undefined : { cache: 'no-cache' })
+      fetch(req.mode === 'navigate' ? req.url : req, { cache: 'no-cache' })
         .then((res) => {
           if (res.ok) { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(req, copy)); }
           return res;
