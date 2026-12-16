@@ -216,6 +216,12 @@ class SupaStore {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'items' }, () => cb())
       .subscribe();
   }
+  // Jeton existant (sans invalider celui du Mac), ou nouveau s'il n'y en a pas
+  async currentToken() {
+    const { data, error } = await this.sb.from('agent_tokens').select('token').limit(1);
+    if (error) throw error;
+    return data[0]?.token || this.createToken();
+  }
   async createToken() {
     await this.sb.from('agent_tokens').delete().neq('token', '');
     const { data, error } = await this.sb.from('agent_tokens').insert({}).select().single();
@@ -1090,6 +1096,20 @@ function openSettings() {
         <label class="grow">Recherche Courses U ({q} = texte recherché)<input type="url" data-cfg="searchUrl" value="${esc(c.searchUrl)}"></label>
       </div>
     </section>
+${window.GMAndroid ? `<section class="settings-section">
+      <h3>📱 Tablette Android</h3>
+      <p class="hint">Cette tablette complète les fiches qui ont un lien Courses U et met au panier les aliments en rachat automatique devenus critiques
+      (ceux qui ont un lien Courses U), en cliquant pour vous sur Courses U. Elle ne valide jamais la commande.</p>
+      <div id="android-status" class="hint"></div>
+      <label class="check"><input type="checkbox" data-android="cart"> Remplir le panier automatiquement</label>
+      <label class="check"><input type="checkbox" data-android="enrich"> Compléter les fiches</label>
+      <div class="row-actions" style="justify-content:flex-start">
+        ${isSupa ? '<button class="btn" data-set="android-on">Activer sur cette tablette</button>' : ''}
+        <button class="btn" data-set="android-run">Vérifier maintenant</button>
+        <button class="btn" data-set="android-u">Ouvrir Courses U (connexion)</button>
+      </div>
+      <ul id="android-log" class="android-log"></ul>
+    </section>` : ''}
     <section class="settings-section">
       <h3>🔖 Favori « Envoyer au Garde-manger »</h3>
       <p class="hint">Sur une fiche produit Courses U, touchez ce favori : l’appli s’ouvre et crée ou complète la fiche (nom, marque, rayon, code-barres, photo, prix).</p>
@@ -1121,6 +1141,7 @@ function openSettings() {
     const k = e.target.dataset.cfg;
     if (k) { saveConfig({ [k]: k === 'alertDays' ? num(e.target.value, 3) : e.target.value.trim() }); renderView(); toast('Réglage enregistré'); }
     if (e.target.dataset.set === 'import') importFile(e.target.files[0]);
+    if (e.target.dataset.android) window.GMAndroid.setOption(e.target.dataset.android, e.target.checked);
   };
   body.onclick = async (e) => {
     const a = e.target.closest('[data-set]')?.dataset.set;
@@ -1135,6 +1156,11 @@ function openSettings() {
         $('#token-out').dataset.token = token;
       } catch (er) { toast(`Échec : ${er.message || er}`); }
     }
+    if (a === 'android-on') {
+      try { window.GMAndroid.setToken(await state.store.currentToken()); toast('Automatisation activée sur cette tablette'); setTimeout(androidStatus, 800); } catch (er) { toast(`Échec : ${er.message || er}`); }
+    }
+    if (a === 'android-run') { window.GMAndroid.runNow(); toast('Vérification lancée'); setTimeout(androidStatus, 1500); }
+    if (a === 'android-u') { $('#dlg-settings').close(); window.GMAndroid.openCoursesU(); }
     if (a === 'copy-bm') {
       const ta = $('#bm-code');
       if (!ta.value) return toast('Favori en préparation, réessayez dans un instant');
@@ -1147,6 +1173,23 @@ function openSettings() {
   };
   $('#dlg-settings').showModal();
   bookmarklet().then((code) => { $('#bm-code').value = code; }, () => { $('#bm-code').value = ''; });
+  if (window.GMAndroid) {
+    androidStatus();
+    const t = setInterval(() => { if (!$('#dlg-settings').open) clearInterval(t); else androidStatus(); }, 3000);
+  }
+}
+
+function androidStatus() {
+  const el = $('#android-status');
+  if (!el || !window.GMAndroid) return;
+  let s = {};
+  try { s = JSON.parse(window.GMAndroid.status()); } catch { /* ignore */ }
+  el.innerHTML = s.enabled
+    ? `<b>${esc(s.state || '')}</b>${s.lastRun ? ` · dernière vérification ${esc(relTime(new Date(s.lastRun).toISOString()))}` : ''}`
+    : '<b>Pas encore activée.</b> Touchez « Activer sur cette tablette ».';
+  document.querySelectorAll('[data-android]').forEach((c) => { c.checked = s[c.dataset.android] !== false; });
+  const time = (t) => new Date(t).toLocaleString('fr-FR', { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+  $('#android-log').innerHTML = (s.journal || []).slice(0, 12).map((e) => `<li><time>${esc(time(e.t))}</time> ${esc(e.msg)}</li>`).join('');
 }
 
 // Favori : l'extracteur de fiche Courses U (scripts/extract-coursesu.js), qui renvoie ensuite vers l'appli

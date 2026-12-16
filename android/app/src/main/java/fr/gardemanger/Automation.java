@@ -1,0 +1,428 @@
+package fr.gardemanger;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.os.Handler;
+import android.os.Looper;
+import android.webkit.WebView;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+import org.json.JSONTokener;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Pattern;
+
+/**
+ * Toutes les 30 s : complète les fiches qui ont un lien Courses U, et met au panier Courses U
+ * les aliments en rachat automatique devenus critiques (seulement ceux qui ont un lien Courses U).
+ * Tout se passe dans le Courses U intégré, avec la connexion de l'utilisateur, en cliquant les boutons
+ * de la fiche produit. Ne valide jamais de commande. Si Courses U demande une connexion ou une
+ * vérification anti-robot, l'automatisation s'arrête et affiche un bandeau : c'est à l'utilisateur d'agir.
+ */
+class Automation {
+    private static final String SUPA_URL = "https://srtektusxcbcdxlopgks.supabase.co";
+    private static final String SUPA_KEY = "sb_publishable_GSGc3WgFUNxaFJw9tqF1Dw_4H1v3-Dd";
+    private static final String SCRIPTS = MainActivity.APP_URL + "scripts/";
+    private static final long PERIOD = 30_000, RETRY = 3_600_000, JOB_TIMEOUT = 75_000, SCRIPTS_TTL = 3_600_000;
+    private static final Pattern PRODUCT_URL = Pattern.compile("^https://www\\.coursesu\\.com/p/[^?#]+\\.html$");
+    private static final Pattern CHALLENGE = Pattern.compile("(?i)un instant|just a moment|attention required");
+
+    private final MainActivity act;
+    private final WebView worker;
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private final SharedPreferences prefs;
+    private final Map<String, Long> skip = new HashMap<>();
+    private final LinkedList<JSONObject> journal = new LinkedList<>();
+    private final List<Job> queue = new ArrayList<>();
+
+    private volatile boolean busy, pausedForUser, needUser, stopped;
+    private volatile String state = "Démarrage…";
+    private volatile long lastRun;
+    private String extractor, cartScript;
+    private long scriptsAt;
+    private Job current;
+    private Runnable pendingEval;
+
+    private static class Job {
+        String kind, id, url, name;
+        int target;
+        boolean evaluated;
+        final AtomicBoolean closed = new AtomicBoolean(false);
+    }
+
+    Automation(MainActivity act, WebView worker) {
+        this.act = act;
+        this.worker = worker;
+        this.prefs = act.getSharedPreferences("gm", Context.MODE_PRIVATE);
+        extractor = prefs.getString("extractor", null);
+        cartScript = prefs.getString("cartScript", null);
+    }
+
+    private final Runnable tick = new Runnable() {
+        @Override
+        public void run() {
+            if (stopped) return;
+            ui.removeCallbacks(this);
+            ui.postDelayed(this, PERIOD);
+            if (!busy && !pausedForUser && !needUser) cycle();
+        }
+    };
+
+    void start() { ui.postDelayed(tick, 4000); }
+
+    void stop() {
+        stopped = true;
+        ui.removeCallbacksAndMessages(null);
+        io.shutdownNow();
+    }
+
+    void setToken(String token) {
+        prefs.edit().putString("token", token == null ? "" : token.trim()).apply();
+        log(token == null || token.isEmpty() ? "Automatisation désactivée" : "Automatisation activée sur cette tablette");
+        runNow();
+    }
+
+    void setOption(String name, boolean on) {
+        if (!name.equals("cart") && !name.equals("enrich")) return;
+        prefs.edit().putBoolean(name, on).apply();
+    }
+
+    void runNow() {
+        ui.post(() -> {
+            skip.clear();
+            needUser = false;
+            act.hideAlert();
+            if (!busy && !pausedForUser) cycle();
+        });
+    }
+
+    void pauseForUser() {
+        pausedForUser = true;
+        if (current != null) current.closed.set(true);
+        current = null;
+        queue.clear();
+        busy = false;
+    }
+
+    void resumeFromUser() {
+        pausedForUser = false;
+        needUser = false;
+        skip.clear();
+        ui.postDelayed(() -> { if (!busy && !pausedForUser) cycle(); }, 1500);
+    }
+
+    synchronized String statusJson() {
+        JSONObject o = new JSONObject();
+        try {
+            o.put("enabled", !prefs.getString("token", "").isEmpty());
+            o.put("state", state);
+            o.put("lastRun", lastRun);
+            o.put("needUser", needUser);
+            o.put("cart", prefs.getBoolean("cart", true));
+            o.put("enrich", prefs.getBoolean("enrich", true));
+            o.put("journal", new JSONArray(journal));
+        } catch (JSONException ignored) { }
+        return o.toString();
+    }
+
+    private synchronized void log(String msg) {
+        JSONObject e = new JSONObject();
+        try { e.put("t", System.currentTimeMillis()); e.put("msg", msg); } catch (JSONException ignored) { }
+        journal.addFirst(e);
+        while (journal.size() > 40) journal.removeLast();
+    }
+
+    private boolean skipped(String key) {
+        Long until = skip.get(key);
+        return until != null && until > System.currentTimeMillis();
+    }
+
+    /* ---------------- Cycle ---------------- */
+
+    private void cycle() {
+        busy = true;
+        final String token = prefs.getString("token", "");
+        final boolean doEnrich = prefs.getBoolean("enrich", true), doCart = prefs.getBoolean("cart", true);
+        io.execute(() -> {
+            try {
+                if (token.isEmpty()) { state = "Non activée : réglages ⚙️ → Tablette Android"; finish(); return; }
+                loadScripts();
+                List<Job> jobs = new ArrayList<>();
+                int noLink = 0;
+                if (doCart && !needUser) {
+                    JSONArray rows = new JSONArray(rpc(token, "get_shopping_list", new JSONObject()));
+                    for (int i = 0; i < rows.length(); i++) {
+                        JSONObject r = rows.getJSONObject(i);
+                        if (r.optDouble("qty_missing", 0) <= 0 || "not_found".equals(r.optString("cart_status"))) continue;
+                        String url = cleanUrl(r.optString("u_url", ""));
+                        if (!PRODUCT_URL.matcher(url).matches()) { noLink++; continue; }
+                        Job j = job("cart", r, url);
+                        j.target = (int) Math.max(1, Math.ceil(r.optDouble("qty_to_order", 1)));
+                        if (!skipped("cart" + j.id)) jobs.add(j);
+                    }
+                }
+                if (doEnrich) {
+                    JSONArray rows = new JSONArray(rpc(token, "get_enrich_todo", new JSONObject()));
+                    for (int i = 0; i < rows.length(); i++) {
+                        JSONObject r = rows.getJSONObject(i);
+                        String url = cleanUrl(r.optString("u_url", ""));
+                        Job j = job("enrich", r, url);
+                        if (!PRODUCT_URL.matcher(url).matches()) {
+                            if (!skipped("enrich" + j.id)) { skip.put("enrich" + j.id, System.currentTimeMillis() + RETRY); log("Lien ignoré (pas une fiche produit Courses U) : " + url); }
+                            continue;
+                        }
+                        if (!skipped("enrich" + j.id)) jobs.add(j);
+                    }
+                }
+                lastRun = System.currentTimeMillis();
+                state = jobs.isEmpty()
+                        ? (noLink > 0 ? noLink + " produit(s) à commander sans lien Courses U" : "À jour")
+                        : jobs.size() + " tâche(s) en cours…";
+                ui.post(() -> { queue.clear(); queue.addAll(jobs); next(); });
+            } catch (Exception e) {
+                lastRun = System.currentTimeMillis();
+                state = "Erreur : " + e.getMessage();
+                log("Erreur : " + e.getMessage());
+                finish();
+            }
+        });
+    }
+
+    private Job job(String kind, JSONObject r, String url) {
+        Job j = new Job();
+        j.kind = kind;
+        j.id = r.optString("id");
+        j.name = r.optString("name", "");
+        j.url = url;
+        return j;
+    }
+
+    private static String cleanUrl(String u) {
+        int q = u.indexOf('?'), h = u.indexOf('#');
+        int cut = q >= 0 ? (h >= 0 ? Math.min(q, h) : q) : h;
+        return (cut >= 0 ? u.substring(0, cut) : u).trim();
+    }
+
+    private void finish() {
+        ui.post(() -> {
+            current = null;
+            queue.clear();
+            busy = false;
+            if (!act.workerShown) worker.loadUrl("about:blank");
+        });
+    }
+
+    /** Sur le fil principal. */
+    private void next() {
+        if (pausedForUser || stopped) { busy = false; return; }
+        if (queue.isEmpty()) { finish(); return; }
+        final Job j = queue.remove(0);
+        current = j;
+        worker.loadUrl(j.url);
+        ui.postDelayed(() -> {
+            if (j.closed.compareAndSet(false, true)) {
+                skip.put(j.kind + j.id, System.currentTimeMillis() + RETRY);
+                log("Délai dépassé : " + label(j));
+                done(j);
+            }
+        }, JOB_TIMEOUT);
+    }
+
+    private void done(Job j) {
+        ui.post(() -> { if (current == j) { current = null; next(); } });
+    }
+
+    void onWorkerPageFinished(String url) {
+        final Job j = current;
+        if (j == null || j.evaluated || url == null || url.startsWith("about:")) return;
+        if (pendingEval != null) ui.removeCallbacks(pendingEval);
+        pendingEval = () -> evaluate(j); // attendre que le prix et les boutons s'affichent
+        ui.postDelayed(pendingEval, 3000);
+    }
+
+    private void evaluate(Job j) {
+        if (current != j || j.evaluated || j.closed.get()) return;
+        j.evaluated = true;
+        String title = worker.getTitle() == null ? "" : worker.getTitle();
+        String url = worker.getUrl() == null ? "" : worker.getUrl();
+        if (CHALLENGE.matcher(title).find()) { askUser(j, "Courses U demande une vérification — touchez ici"); return; }
+        if (url.contains("login") || url.contains("connexion")) { askUser(j, "Courses U demande de vous connecter — touchez ici"); return; }
+
+        if (j.kind.equals("enrich")) {
+            worker.evaluateJavascript(extractor, v -> io.execute(() -> handleEnrich(j, v)));
+        } else {
+            worker.evaluateJavascript("window.__gmResult=null;(" + cartScript.trim() + ")({target:" + j.target + "});void 0", null);
+            poll(j, 0);
+        }
+    }
+
+    private void poll(Job j, int n) {
+        ui.postDelayed(() -> {
+            if (current != j || j.closed.get()) return;
+            worker.evaluateJavascript("JSON.stringify(window.__gmResult||null)", v -> {
+                String s = decode(v);
+                if (("null".equals(s) || s == null) && n < 45) poll(j, n + 1);
+                else io.execute(() -> handleCart(j, s));
+            });
+        }, 1000);
+    }
+
+    private void askUser(Job j, String msg) {
+        if (!j.closed.compareAndSet(false, true)) return;
+        needUser = true;
+        state = msg.replace(" — touchez ici", "");
+        log(state);
+        act.showAlert(msg);
+        queue.clear();
+        current = null;
+        busy = false; // la page reste ouverte pour l'utilisateur
+    }
+
+    private void handleEnrich(Job j, String value) {
+        if (!j.closed.compareAndSet(false, true)) return;
+        try {
+            Object parsed = new JSONTokener(value == null ? "null" : value).nextValue();
+            JSONObject info = parsed instanceof JSONObject ? (JSONObject) parsed : null;
+            boolean ok = info != null && !info.optString("u_product_name").isEmpty()
+                    && (!info.isNull("u_price") || !info.isNull("image_path"));
+            if (ok) {
+                JSONObject a = new JSONObject().put("p_id", j.id).put("p_info", info);
+                rpc(prefs.getString("token", ""), "set_item_info", a);
+                String price = info.isNull("u_price") ? "" : " — " + String.valueOf(info.optDouble("u_price")).replace('.', ',') + " €";
+                log("✓ Fiche complétée : " + info.optString("name", info.optString("u_product_name")) + price);
+            } else {
+                skip.put("enrich" + j.id, System.currentTimeMillis() + RETRY);
+                log("Page illisible : " + j.url + " — nouvel essai dans 1 h");
+            }
+        } catch (Exception e) {
+            skip.put("enrich" + j.id, System.currentTimeMillis() + RETRY);
+            log("Erreur fiche " + label(j) + " : " + e.getMessage());
+        }
+        done(j);
+    }
+
+    private void handleCart(Job j, String s) {
+        if (!j.closed.compareAndSet(false, true)) return;
+        String token = prefs.getString("token", "");
+        try {
+            JSONObject r = s == null || "null".equals(s) ? null : new JSONObject(s);
+            String status = r == null ? "erreur" : r.optString("status", "erreur");
+            String msg = r == null ? "pas de réponse de la page" : r.optString("msg", "");
+            switch (status) {
+                case "ok": {
+                    int qty = r.optInt("qty", 0), added = r.optInt("added", 0);
+                    rpc(token, "set_cart_status", new JSONObject().put("p_id", j.id).put("p_status", "in_cart").put("p_qty", qty).put("p_u_url", j.url));
+                    log(added > 0 ? "🛒 Ajouté au panier : " + label(j) + " ×" + added + " (" + qty + " au panier)"
+                                  : "🛒 Déjà au panier : " + label(j) + " ×" + qty);
+                    if (qty < j.target) {
+                        skip.put("cart" + j.id, System.currentTimeMillis() + RETRY);
+                        log("   " + label(j) + " : " + (msg.isEmpty() ? "quantité incomplète" : msg));
+                    }
+                    break;
+                }
+                case "indisponible":
+                    rpc(token, "set_cart_status", new JSONObject().put("p_id", j.id).put("p_status", "not_found").put("p_note", "Indisponible sur U"));
+                    log("Indisponible sur Courses U : " + label(j));
+                    break;
+                case "login":
+                    j.closed.set(false);
+                    ui.post(() -> askUser(j, "Courses U demande de vous connecter — touchez ici"));
+                    return;
+                default:
+                    skip.put("cart" + j.id, System.currentTimeMillis() + RETRY);
+                    log("Panier — échec pour " + label(j) + " : " + msg + " (nouvel essai dans 1 h)");
+            }
+        } catch (Exception e) {
+            skip.put("cart" + j.id, System.currentTimeMillis() + RETRY);
+            log("Panier — erreur pour " + label(j) + " : " + e.getMessage());
+        }
+        done(j);
+    }
+
+    private static String label(Job j) { return j.name.isEmpty() ? j.url : j.name; }
+
+    private static String decode(String v) {
+        try {
+            Object o = new JSONTokener(v == null ? "null" : v).nextValue();
+            return o instanceof String ? (String) o : "null";
+        } catch (JSONException e) {
+            return "null";
+        }
+    }
+
+    /* ---------------- Réseau ---------------- */
+
+    private void loadScripts() throws IOException {
+        if (extractor != null && cartScript != null && System.currentTimeMillis() - scriptsAt < SCRIPTS_TTL) return;
+        try {
+            String e = get(SCRIPTS + "extract-coursesu.js?v=" + System.currentTimeMillis());
+            String c = get(SCRIPTS + "panier-coursesu.js?v=" + System.currentTimeMillis());
+            if (!e.contains("u_product_name") || !c.contains("__gmResult")) throw new IOException("scripts inattendus");
+            extractor = e;
+            cartScript = c;
+            scriptsAt = System.currentTimeMillis();
+            prefs.edit().putString("extractor", e).putString("cartScript", c).apply();
+        } catch (IOException e) {
+            if (extractor == null || cartScript == null) throw e; // sinon : on garde la dernière version
+        }
+    }
+
+    private static String get(String url) throws IOException {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        c.setConnectTimeout(15000);
+        c.setReadTimeout(20000);
+        try {
+            if (c.getResponseCode() != 200) throw new IOException(url + " : " + c.getResponseCode());
+            return read(c.getInputStream());
+        } finally {
+            c.disconnect();
+        }
+    }
+
+    private static String rpc(String token, String fn, JSONObject args) throws IOException, JSONException {
+        args.put("p_token", token);
+        HttpURLConnection c = (HttpURLConnection) new URL(SUPA_URL + "/rest/v1/rpc/" + fn).openConnection();
+        c.setConnectTimeout(15000);
+        c.setReadTimeout(20000);
+        c.setRequestMethod("POST");
+        c.setDoOutput(true);
+        c.setRequestProperty("apikey", SUPA_KEY);
+        c.setRequestProperty("Authorization", "Bearer " + SUPA_KEY);
+        c.setRequestProperty("Content-Type", "application/json");
+        try {
+            try (OutputStream o = c.getOutputStream()) { o.write(args.toString().getBytes(StandardCharsets.UTF_8)); }
+            int code = c.getResponseCode();
+            String body = read(code >= 400 ? c.getErrorStream() : c.getInputStream());
+            if (code >= 300) throw new IOException(fn + " : " + code + " " + body.substring(0, Math.min(160, body.length())));
+            return body;
+        } finally {
+            c.disconnect();
+        }
+    }
+
+    private static String read(InputStream in) throws IOException {
+        if (in == null) return "";
+        try (InputStream i = in; ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            byte[] buf = new byte[8192];
+            for (int n; (n = i.read(buf)) > 0; ) out.write(buf, 0, n);
+            return out.toString("UTF-8");
+        }
+    }
+}

@@ -1,0 +1,290 @@
+package fr.gardemanger;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Bundle;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowManager;
+import android.webkit.CookieManager;
+import android.webkit.JavascriptInterface;
+import android.webkit.PermissionRequest;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import java.util.Arrays;
+
+/**
+ * Garde-manger pour tablette Android fixée au mur.
+ * - appView : l'appli web (GitHub Pages), plein écran.
+ * - workerView : un Courses U intégré, caché derrière, que l'automatisation pilote ; il s'affiche
+ *   quand il faut se connecter ou passer une vérification, ou quand on touche un lien Courses U.
+ */
+public class MainActivity extends Activity {
+    static final String APP_URL = "https://romaindumas.github.io/garde-manger/";
+    static final String APP_HOST = "romaindumas.github.io";
+    private static final int REQ_FILE = 2, REQ_CAMERA = 3;
+
+    WebView appView, workerView;
+    private LinearLayout workerPanel;
+    private TextView alertBar;
+    private FrameLayout root;
+    private Automation auto;
+    private volatile String appUrl = "";
+    private ValueCallback<Uri[]> fileCallback;
+    private PermissionRequest pendingPermission;
+    boolean workerShown = false;
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        CookieManager.getInstance().setAcceptCookie(true);
+
+        root = new FrameLayout(this);
+
+        // Panneau Courses U (dessous)
+        workerPanel = new LinearLayout(this);
+        workerPanel.setOrientation(LinearLayout.VERTICAL);
+        workerPanel.setBackgroundColor(Color.WHITE);
+        LinearLayout bar = new LinearLayout(this);
+        bar.setBackgroundColor(Color.parseColor("#2e7d4f"));
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(12), dp(6), dp(8), dp(6));
+        TextView title = new TextView(this);
+        title.setText("Courses U — connectez-vous ou passez la vérification si besoin, puis touchez « Fermer ».");
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        bar.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        Button close = new Button(this);
+        close.setText("Fermer");
+        close.setOnClickListener(v -> hideWorker());
+        bar.addView(close);
+        workerView = new WebView(this);
+        setupWorker();
+        workerPanel.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        workerPanel.addView(workerView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+
+        // Appli (dessus)
+        appView = new WebView(this);
+        setupApp();
+
+        // Bandeau d'alerte (connexion Courses U demandée…)
+        alertBar = new TextView(this);
+        alertBar.setBackgroundColor(Color.parseColor("#b3261e"));
+        alertBar.setTextColor(Color.WHITE);
+        alertBar.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        alertBar.setPadding(dp(16), dp(14), dp(16), dp(14));
+        alertBar.setGravity(Gravity.CENTER);
+        alertBar.setVisibility(View.GONE);
+        alertBar.setOnClickListener(v -> showWorker(null));
+
+        root.addView(workerPanel, new FrameLayout.LayoutParams(-1, -1));
+        root.addView(appView, new FrameLayout.LayoutParams(-1, -1));
+        root.addView(alertBar, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+        setContentView(root);
+
+        auto = new Automation(this, workerView);
+        if (state != null) appView.restoreState(state);
+        else appView.loadUrl(APP_URL);
+        auto.start();
+    }
+
+    private int dp(int v) {
+        return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics());
+    }
+
+    private static boolean isHost(Uri u, String host) {
+        String h = u.getHost();
+        return h != null && (h.equals(host) || h.endsWith("." + host));
+    }
+
+    private void commonSettings(WebView w) {
+        WebSettings s = w.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setDatabaseEnabled(true);
+        s.setSupportMultipleWindows(false); // les liens « nouvel onglet » restent dans la même vue
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        s.setMediaPlaybackRequiresUserGesture(false);
+    }
+
+    private void setupApp() {
+        commonSettings(appView);
+        appView.addJavascriptInterface(new Bridge(), "GMAndroid");
+        appView.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                Uri u = r.getUrl();
+                if (isHost(u, APP_HOST)) return false;
+                if (isHost(u, "coursesu.com")) { showWorker(u.toString()); return true; }
+                try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (ActivityNotFoundException ignored) { }
+                return true;
+            }
+
+            @Override
+            public void doUpdateVisitedHistory(WebView v, String url, boolean reload) { appUrl = url; }
+
+            @Override
+            public void onPageFinished(WebView v, String url) { appUrl = url; }
+        });
+        appView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onPermissionRequest(PermissionRequest req) {
+                runOnUiThread(() -> {
+                    boolean camera = Arrays.asList(req.getResources()).contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE);
+                    if (!camera || !isHost(req.getOrigin(), APP_HOST)) { req.deny(); return; }
+                    if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                        req.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+                    } else {
+                        pendingPermission = req;
+                        requestPermissions(new String[]{Manifest.permission.CAMERA}, REQ_CAMERA);
+                    }
+                });
+            }
+
+            @Override
+            public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams params) {
+                if (fileCallback != null) fileCallback.onReceiveValue(null);
+                fileCallback = cb;
+                try {
+                    startActivityForResult(params.createIntent(), REQ_FILE);
+                } catch (ActivityNotFoundException e) {
+                    fileCallback = null;
+                    return false;
+                }
+                return true;
+            }
+        });
+    }
+
+    private void setupWorker() {
+        commonSettings(workerView);
+        workerView.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                String scheme = r.getUrl().getScheme();
+                return !("https".equals(scheme) || "http".equals(scheme)); // pas d'appels vers d'autres applis
+            }
+
+            @Override
+            public void onPageFinished(WebView v, String url) { auto.onWorkerPageFinished(url); }
+        });
+        workerView.setWebChromeClient(new WebChromeClient());
+    }
+
+    void showWorker(String url) {
+        workerShown = true;
+        auto.pauseForUser();
+        if (url != null) workerView.loadUrl(url);
+        else if (workerView.getUrl() == null || "about:blank".equals(workerView.getUrl())) workerView.loadUrl("https://www.coursesu.com/");
+        hideAlert();
+        workerPanel.bringToFront();
+        root.requestLayout();
+        root.invalidate();
+    }
+
+    void hideWorker() {
+        workerShown = false;
+        appView.bringToFront();
+        alertBar.bringToFront();
+        root.requestLayout();
+        root.invalidate();
+        appView.evaluateJavascript("window.dispatchEvent(new Event('focus'))", null);
+        auto.resumeFromUser();
+    }
+
+    void showAlert(String text) {
+        runOnUiThread(() -> {
+            if (workerShown) return;
+            alertBar.setText(text);
+            alertBar.setVisibility(View.VISIBLE);
+            alertBar.bringToFront();
+        });
+    }
+
+    void hideAlert() {
+        runOnUiThread(() -> alertBar.setVisibility(View.GONE));
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (workerShown) {
+            if (workerView.canGoBack()) workerView.goBack();
+            else hideWorker();
+        } else if (appView.canGoBack()) {
+            appView.goBack();
+        } else {
+            moveTaskToBack(true);
+        }
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        appView.saveState(out);
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req == REQ_FILE && fileCallback != null) {
+            fileCallback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res, data));
+            fileCallback = null;
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int req, String[] perms, int[] results) {
+        if (req == REQ_CAMERA && pendingPermission != null) {
+            if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
+                pendingPermission.grant(new String[]{PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+            } else {
+                pendingPermission.deny();
+            }
+            pendingPermission = null;
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        auto.stop();
+        super.onDestroy();
+    }
+
+    /** Pont appelé par l'appli web (réglages ⚙️ → « Tablette Android »). Refusé pour toute autre page. */
+    class Bridge {
+        private boolean trusted() { return isHost(Uri.parse(appUrl), APP_HOST); }
+
+        @JavascriptInterface
+        public String status() { return trusted() ? auto.statusJson() : "{}"; }
+
+        @JavascriptInterface
+        public void setToken(String token) { if (trusted()) auto.setToken(token); }
+
+        @JavascriptInterface
+        public void setOption(String name, boolean on) { if (trusted()) auto.setOption(name, on); }
+
+        @JavascriptInterface
+        public void runNow() { if (trusted()) auto.runNow(); }
+
+        @JavascriptInterface
+        public void openCoursesU() { if (trusted()) runOnUiThread(() -> showWorker("https://www.coursesu.com/")); }
+    }
+}

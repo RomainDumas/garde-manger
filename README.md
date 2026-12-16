@@ -109,3 +109,21 @@ Elle ne touche jamais au panier ; une page de vérification anti-robot est ignor
 3. Le journal de l'extension montre les fiches complétées. Après une mise à jour du dossier, cliquer sur ↻ dans `chrome://extensions`.
 
 `extension/extract-coursesu.js` est une copie de `scripts/extract-coursesu.js` : modifier les deux ensemble.
+
+## Tablette Android autonome (dossier `android/`)
+
+Appli Android qui affiche le Garde-manger en plein écran (écran toujours allumé) et embarque un Courses U intégré.
+Toutes les 30 s, elle :
+- complète les fiches qui ont un lien Courses U ;
+- met au panier Courses U les aliments en rachat automatique devenus critiques **qui ont un lien Courses U**
+  (elle clique « Ajouter à mon panier » puis « + » sur la fiche produit, jusqu'à la quantité à commander) ;
+- ne valide jamais la commande. Si Courses U demande une connexion ou une vérification anti-robot, un bandeau rouge
+  s'affiche : touchez-le, faites l'action dans Courses U, puis « Fermer ».
+
+Les scripts lus sur les pages Courses U (`scripts/extract-coursesu.js`, `scripts/panier-coursesu.js`) sont téléchargés depuis
+GitHub Pages : une correction de ces scripts ne demande pas de réinstaller l'appli.
+
+Installation : construire l'APK (`cd android && ./gradlew assembleRelease`, Java 17 + SDK Android 35), le copier sur la tablette
+et l'ouvrir (autoriser l'installation depuis cette source). Dans l'appli : se connecter, ⚙️ → « Tablette Android » →
+**Activer sur cette tablette**, puis **Ouvrir Courses U** pour se connecter et choisir le magasin.
+Sur une Samsung : Paramètres → Batterie → « Protéger la batterie » (charge limitée à 80-85 %) pour un usage toujours branché.

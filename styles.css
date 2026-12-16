@@ -270,3 +270,6 @@ label.check input { width: 24px; min-height: 24px; height: 24px; flex: none; mar
 .steps { margin: 4px 0 8px 18px; padding: 0; }
 .steps li { margin: 2px 0; }
 .bm-code { width: 100%; font: 11px ui-monospace, monospace; margin-top: 6px; resize: none; }
+.android-log { list-style: none; padding: 0; margin: 8px 0 0; font-size: 13px; max-height: 220px; overflow: auto; }
+.android-log li { padding: 4px 0; border-top: 1px solid var(--line, #e5e5e5); }
+.android-log time { color: var(--muted); margin-right: 6px; }
