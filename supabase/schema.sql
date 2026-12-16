@@ -30,12 +30,16 @@ create table if not exists public.items (
   u_url           text,
   u_product_name  text,
   cart_status     text not null default 'none' check (cart_status in ('none','in_cart','not_found')),
-  cart_qty        numeric,
+  cart_qty        numeric,                      -- quantité déjà dans le panier Courses U
+  cart_added_at   timestamptz,                  -- date du dernier ajout au panier
   cart_note       text,
   notes           text,
   created_at      timestamptz not null default now(),
   updated_at      timestamptz not null default now()
 );
+
+-- Mise à niveau des bases créées avec une version précédente
+alter table public.items add column if not exists cart_added_at timestamptz;
 
 create index if not exists items_owner_idx on public.items(owner);
 create index if not exists items_barcode_idx on public.items(barcode);
@@ -88,12 +92,12 @@ create or replace function public.get_shopping_list(p_token text)
 returns table (
   id uuid, name text, brand text, category text, barcode text,
   u_url text, u_product_name text, qty_to_order numeric, unit text,
-  cart_status text, cart_note text
+  cart_status text, cart_qty numeric, cart_added_at timestamptz, cart_note text
 )
 language sql security definer set search_path = public as $$
   select i.id, i.name, i.brand, i.category, i.barcode,
          i.u_url, i.u_product_name, public.item_to_order(i), i.unit,
-         i.cart_status, i.cart_note
+         i.cart_status, i.cart_qty, i.cart_added_at, i.cart_note
   from public.items i
   join public.agent_tokens t on t.owner = i.owner and t.token = p_token
   where public.item_is_critical(i) or i.cart_status = 'in_cart'
@@ -121,6 +125,7 @@ begin
   update public.items set
     cart_status    = p_status,
     cart_qty       = case when p_status = 'in_cart' then coalesce(p_qty, public.item_to_order(items)) else null end,
+    cart_added_at  = case when p_status = 'in_cart' then now() else null end,
     u_url          = coalesce(nullif(p_u_url, ''), u_url),
     u_product_name = coalesce(nullif(p_u_product_name, ''), u_product_name),
     cart_note      = p_note

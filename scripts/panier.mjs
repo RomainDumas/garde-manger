@@ -3,7 +3,7 @@
 // Config : fichier .env.local à la racine du projet (voir .env.example).
 //
 //   node scripts/panier.mjs liste                         → JSON des aliments à commander / déjà au panier
-//   node scripts/panier.mjs ajoute <id> [qty] [url] [nom] → marque « Dans le panier » (et mémorise le produit U)
+//   node scripts/panier.mjs ajoute <id> [qty] [url] [nom] → marque « Au panier » avec la quantité TOTALE au panier (et mémorise le produit U)
 //   node scripts/panier.mjs introuvable <id> [note]       → marque « Introuvable sur U »
 //   node scripts/panier.mjs annule <id>                   → remet le statut à zéro
 

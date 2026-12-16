@@ -16,7 +16,7 @@ const CAT_EMOJI = {
 const FIELDS = [
   'name', 'brand', 'category', 'barcode', 'image_url', 'mode', 'qty', 'unit', 'threshold', 'target',
   'level', 'critical_level', 'order_qty', 'expires_on', 'u_url', 'u_product_name',
-  'cart_status', 'cart_qty', 'cart_note', 'notes',
+  'cart_status', 'cart_qty', 'cart_added_at', 'cart_note', 'notes',
 ];
 const FORM_FIELDS = [
   'name', 'brand', 'category', 'barcode', 'image_url', 'mode', 'qty', 'unit', 'threshold', 'target',
@@ -26,7 +26,7 @@ const NUMERIC = new Set(['qty', 'threshold', 'target', 'level', 'critical_level'
 const DEFAULTS = {
   brand: null, category: null, barcode: null, image_url: null, mode: 'qty', qty: 0, unit: null,
   threshold: 0, target: null, level: 3, critical_level: 1, order_qty: 1, expires_on: null,
-  u_url: null, u_product_name: null, cart_status: 'none', cart_qty: null, cart_note: null, notes: null,
+  u_url: null, u_product_name: null, cart_status: 'none', cart_qty: null, cart_added_at: null, cart_note: null, notes: null,
 };
 const SCANNER_LIB = 'https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js';
 const SUPABASE_LIB = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
@@ -82,9 +82,24 @@ function daysLeft(it) {
   const d = new Date(it.expires_on + 'T00:00:00');
   return Math.round((d - today()) / 86400000);
 }
+const inCart = (it) => it.cart_status === 'in_cart';
+const cartQty = (it) => (inCart(it) ? num(it.cart_qty, 0) : 0);
+// Quantité qui manque encore (à commander moins ce qui est déjà au panier)
+const missing = (it) => (isCritical(it) ? Math.max(toOrder(it) - cartQty(it), 0) : 0);
+
+function relTime(ts) {
+  if (!ts) return '';
+  const d = new Date(ts);
+  const hm = d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }).replace(':', ' h ');
+  const days = Math.round((today() - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000);
+  if (days === 0) return `aujourd’hui à ${hm}`;
+  if (days === 1) return `hier à ${hm}`;
+  return `le ${d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })} à ${hm}`;
+}
+
 function receivedChanges(it) {
   const qty = num(it.cart_qty, toOrder(it));
-  const base = { cart_status: 'none', cart_qty: null, cart_note: null };
+  const base = { cart_status: 'none', cart_qty: null, cart_added_at: null, cart_note: null };
   return it.mode === 'level' ? { ...base, level: 3 } : { ...base, qty: num(it.qty) + qty };
 }
 function uLink(it) {
@@ -196,14 +211,14 @@ class SupaStore {
 
 function demoItems() {
   return [
-    { name: 'Thon au naturel', brand: 'Petit Navire', category: 'Épicerie salée', qty: 1, unit: 'boîtes', threshold: 1, target: 4 },
+    { name: 'Thon au naturel', brand: 'Petit Navire', category: 'Épicerie salée', qty: 1, unit: 'boîtes', threshold: 1, target: 4, cart_status: 'in_cart', cart_qty: 1, cart_added_at: new Date(Date.now() - 86400000).toISOString() },
     { name: 'Spaghetti', brand: 'Panzani', category: 'Épicerie salée', qty: 3, unit: 'paquets', threshold: 1, target: 4 },
     { name: 'Riz basmati', category: 'Épicerie salée', mode: 'level', level: 1, critical_level: 1, order_qty: 1 },
     { name: "Huile d'olive", category: 'Épicerie salée', mode: 'level', level: 2, critical_level: 1, order_qty: 1 },
     { name: 'Lait demi-écrémé', brand: 'U', category: 'Frais', qty: 2, unit: 'L', threshold: 2, target: 6, expires_on: isoDate(5) },
     { name: 'Yaourts nature', brand: 'U', category: 'Frais', qty: 4, unit: 'pots', threshold: 2, target: 8, expires_on: isoDate(2) },
     { name: 'Beurre doux', category: 'Frais', qty: 1, unit: 'plaquette', threshold: 0, target: 2, expires_on: isoDate(-1) },
-    { name: 'Café moulu', brand: 'Carte Noire', category: 'Épicerie sucrée', mode: 'level', level: 0, critical_level: 1, order_qty: 2 },
+    { name: 'Café moulu', brand: 'Carte Noire', category: 'Épicerie sucrée', mode: 'level', level: 0, critical_level: 1, order_qty: 2, cart_status: 'in_cart', cart_qty: 2, cart_added_at: new Date().toISOString() },
     { name: 'Petits pois', category: 'Surgelés', qty: 2, unit: 'sachets', threshold: 1, target: 3 },
     { name: 'Liquide vaisselle', category: 'Entretien', mode: 'level', level: 3, critical_level: 1, order_qty: 1 },
     { name: 'Papier toilette', category: 'Hygiène', qty: 4, unit: 'rouleaux', threshold: 4, target: 12 },
@@ -220,6 +235,7 @@ const state = {
   view: localStorage.getItem('gm.view') || 'stock',
   q: '',
   cat: 'Tout',
+  localCart: new Set(), // ajouts au panier faits depuis cet appareil (pas d'alerte en double)
 };
 const root = $('#root');
 
@@ -258,7 +274,9 @@ async function startApp() {
 
 async function reload() {
   try {
+    const before = new Map(state.items.map((it) => [it.id, it]));
     state.items = await state.store.list();
+    if (before.size) announceCartChanges(before);
     localStorage.setItem('gm.cache', JSON.stringify(state.items));
   } catch (e) {
     const cached = JSON.parse(localStorage.getItem('gm.cache') || '[]');
@@ -356,7 +374,7 @@ let toolbarView = null;
 function renderView() {
   if (!$('#content')) return;
   document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.view === state.view));
-  const nBuy = state.items.filter((it) => isCritical(it) && it.cart_status !== 'in_cart').length;
+  const nBuy = state.items.filter((it) => missing(it) > 0).length;
   const nExp = state.items.filter((it) => { const d = daysLeft(it); return d !== null && d <= num(state.cfg.alertDays, 3); }).length;
   setCount('c-buy', nBuy);
   setCount('c-exp', nExp);
@@ -387,8 +405,8 @@ function categoriesInUse() {
 function renderChips() {
   const el = $('#chips');
   if (!el) return;
-  const nCrit = state.items.filter(isCritical).length;
-  const chips = [['Tout', 'Tout'], ['__crit', `⚠️ Critiques (${nCrit})`], ...categoriesInUse().map((c) => [c, `${CAT_EMOJI[c] || '📦'} ${c}`])];
+  const nCrit = state.items.filter((it) => missing(it) > 0).length;
+  const chips = [['Tout', 'Tout'], ['__crit', `⚠️ À racheter (${nCrit})`], ...categoriesInUse().map((c) => [c, `${CAT_EMOJI[c] || '📦'} ${c}`])];
   if (!chips.some(([v]) => v === state.cat)) state.cat = 'Tout';
   el.innerHTML = chips.map(([v, l]) => `<button class="chip ${state.cat === v ? 'on' : ''}" data-cat="${esc(v)}">${esc(l)}</button>`).join('');
 }
@@ -400,47 +418,64 @@ function renderContent() {
 }
 
 /* =========================================================
-   Cartes
+   Tuiles
    ========================================================= */
-function thumb(it) {
-  if (it.image_url) return `<img src="${esc(it.image_url)}" alt="" loading="lazy" onerror="this.replaceWith(document.createTextNode('${CAT_EMOJI[it.category] || '📦'}'))">`;
-  return CAT_EMOJI[it.category] || '📦';
+function pic(it) {
+  const emoji = CAT_EMOJI[it.category] || '📦';
+  if (it.image_url) return `<img src="${esc(it.image_url)}" alt="" loading="lazy" onerror="this.replaceWith(document.createTextNode('${emoji}'))">`;
+  return emoji;
 }
-function expiryBadge(d) {
-  if (d < 0) return `<span class="badge crit">Périmé depuis ${-d} j</span>`;
-  if (d === 0) return '<span class="badge crit">Périme aujourd’hui</span>';
-  if (d <= num(state.cfg.alertDays, 3)) return `<span class="badge warn">Périme dans ${d} j</span>`;
-  return `<span class="badge">Jusqu’au ${new Date(Date.now() + d * 86400000).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })}</span>`;
+
+function flags(it) {
+  const f = [];
+  const miss = missing(it);
+  if (inCart(it) && miss > 0) f.push(`<span class="flag part">🛒 ${fmt(cartQty(it))} sur ${fmt(cartQty(it) + miss)}</span>`);
+  else if (inCart(it)) f.push(`<span class="flag cart">🛒 Au panier ×${fmt(cartQty(it))}</span>`);
+  else if (miss > 0) f.push(`<span class="flag crit">À racheter ×${fmt(miss)}</span>`);
+  if (it.cart_status === 'not_found') f.push('<span class="flag warn">Introuvable sur U</span>');
+  const d = daysLeft(it);
+  if (d !== null && d < 0) f.push(`<span class="flag expired">Périmé</span>`);
+  else if (d !== null && d <= num(state.cfg.alertDays, 3)) f.push(`<span class="flag exp">⏳ ${d === 0 ? 'Aujourd’hui' : d + ' j'}</span>`);
+  return f.join('');
 }
-function stockCtrl(it) {
+
+function stepper(it) {
   if (it.mode === 'level') {
-    return `<div class="levels">${LEVELS.map((l, i) => `<button data-act="level" data-level="${i}" class="lv${i} ${num(it.level, 3) === i ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+    const l = num(it.level, 3);
+    return `<div class="stepper">
+      <button data-act="dec" aria-label="Baisser le niveau" ${l <= 0 ? 'disabled' : ''}>−</button>
+      <div class="val"><span class="lvl lvl${l}">${LEVELS[l]}</span></div>
+      <button data-act="inc" aria-label="Monter le niveau" ${l >= 3 ? 'disabled' : ''}>+</button></div>`;
   }
   return `<div class="stepper">
-    <button data-act="dec" aria-label="Retirer 1">−</button>
+    <button data-act="dec" aria-label="Retirer 1" ${num(it.qty) <= 0 ? 'disabled' : ''}>−</button>
     <div class="val">${fmt(it.qty)}<small>${esc(it.unit || '')}</small></div>
     <button data-act="inc" aria-label="Ajouter 1">+</button></div>`;
 }
-function card(it, { actions, showCat } = {}) {
-  const crit = isCritical(it);
-  const inCart = it.cart_status === 'in_cart';
-  const d = daysLeft(it);
-  const badges = [];
-  if (inCart) badges.push(`<span class="badge blue">🛒 Dans le panier${it.cart_qty ? ` ×${fmt(it.cart_qty)}` : ''}</span>`);
-  else if (crit) badges.push(`<span class="badge crit">À racheter ×${fmt(toOrder(it))}</span>`);
-  if (it.cart_status === 'not_found') badges.push(`<span class="badge warn">Introuvable sur U${it.cart_note ? ' : ' + esc(it.cart_note) : ''}</span>`);
-  if (d !== null) badges.push(expiryBadge(d));
-  if (showCat && it.category) badges.push(`<span class="badge">${esc(it.category)}</span>`);
-  if (it.u_product_name && actions) badges.push(`<span class="badge ok">U : ${esc(it.u_product_name)}</span>`);
-  return `<article class="card ${crit && !inCart ? 'crit' : ''}" data-id="${esc(it.id)}">
-    <div class="thumb">${thumb(it)}</div>
-    <div class="info" data-act="edit">
-      <div class="name">${esc(it.name)}${it.brand ? `<small>${esc(it.brand)}</small>` : ''}</div>
-      <div class="badges">${badges.join('')}</div>
-    </div>
-    <div class="ctrl">${actions ?? stockCtrl(it)}</div>
+
+function buyFoot(it) {
+  const miss = missing(it);
+  if (miss > 0) {
+    return `<a class="btn small primary" href="${esc(uLink(it))}" target="_blank" rel="noopener" data-act="u-add">🛒 ${inCart(it) ? 'Compléter' : 'Ajouter'} sur U</a>
+      <button class="btn small" data-act="confirm">✓ Déjà au panier</button>`;
+  }
+  return `<div class="cart-info">Ajouté ${esc(relTime(it.cart_added_at))}</div>
+    <div class="pair"><button class="btn small" data-act="unmark" title="Retirer du suivi panier">↺</button>
+    <button class="btn small primary" data-act="received">✓ Reçu</button></div>`;
+}
+
+function tile(it, foot) {
+  const cls = inCart(it) ? 'incart' : missing(it) > 0 ? 'crit' : '';
+  return `<article class="tile ${cls}" data-id="${esc(it.id)}">
+    <button class="tile-more" data-act="edit" aria-label="Modifier ${esc(it.name)}">⋯</button>
+    <div class="tile-flags">${flags(it)}</div>
+    <div class="tile-img">${pic(it)}</div>
+    <div class="tile-name">${esc(it.name)}${it.brand ? `<small>${esc(it.brand)}</small>` : ''}</div>
+    <div class="tile-foot">${foot ?? stepper(it)}</div>
   </article>`;
 }
+const tiles = (list, foot) => `<div class="tiles">${list.map((it) => tile(it, foot?.(it))).join('')}</div>`;
+
 function empty(icon, text, extra = '') {
   return `<div class="empty"><div class="big">${icon}</div><p>${text}</p>${extra}</div>`;
 }
@@ -454,7 +489,7 @@ function viewStock() {
   }
   const q = state.q.trim().toLowerCase();
   let list = state.items.filter((it) => !q || [it.name, it.brand, it.barcode, it.category].some((v) => (v || '').toLowerCase().includes(q)));
-  if (state.cat === '__crit') list = list.filter(isCritical);
+  if (state.cat === '__crit') list = list.filter((it) => missing(it) > 0);
   else if (state.cat !== 'Tout') list = list.filter((it) => (it.category || 'Autre') === state.cat);
   if (!list.length) return empty('🔍', 'Aucun aliment ne correspond.');
 
@@ -463,52 +498,40 @@ function viewStock() {
   for (const it of list) groups.get(it.category || 'Autre').push(it);
   return [...groups].filter(([, items]) => items.length).map(([cat, items]) => `
     <h3 class="group-title"><span>${CAT_EMOJI[cat] || '📦'} ${esc(cat)}</span><span>${items.length}</span></h3>
-    <div class="grid">${items.sort(byName).map((it) => card(it)).join('')}</div>`).join('');
+    ${tiles(items.sort(byName))}`).join('');
 }
 
 function viewBuy() {
-  const toBuy = state.items.filter((it) => isCritical(it) && it.cart_status !== 'in_cart').sort(byName);
-  const inCart = state.items.filter((it) => it.cart_status === 'in_cart').sort(byName);
+  const toBuy = state.items.filter((it) => missing(it) > 0).sort(byName);
+  const done = state.items.filter((it) => inCart(it) && missing(it) === 0).sort(byName);
   const help = `<div class="panel">
-    <h3>🤖 Remplir le panier avec Claude</h3>
-    <p>Sur le Mac, ouvrez Claude dans le dossier de l’appli et dites <b>« remplis mon panier U »</b>.
-    Claude ajoute ces produits dans votre Chrome (connecté à Courses U) et les marque « Dans le panier » ici.
-    La validation et le paiement de la commande restent à faire par vous.</p>
-    <div class="row-actions">
-      <button class="btn small" data-act="copy-list" ${toBuy.length ? '' : 'disabled'}>📋 Copier la liste</button>
-    </div></div>`;
-  if (!toBuy.length && !inCart.length) return help + empty('✅', 'Rien à racheter : tous les stocks sont au-dessus du seuil critique.');
-
-  const buyActions = (it) => `<div class="row-actions">
-    <a class="btn small" href="${esc(uLink(it))}" target="_blank" rel="noopener">Voir sur U ↗</a>
-    <button class="btn small" data-act="mark-cart">🛒 Ajouté</button></div>`;
-  const cartActions = () => `<div class="row-actions">
-    <button class="btn small" data-act="unmark">Retirer</button>
-    <button class="btn small primary" data-act="received">Reçu</button></div>`;
+    <h3>🤖 Remplir tout le panier avec Claude</h3>
+    <p>Sur le Mac, dites à Claude <b>« remplis mon panier U »</b> : il vérifie d’abord ce qui est déjà dans votre panier Courses U,
+    ajoute seulement ce qui manque, puis met à jour l’appli. Vous validez et payez vous-même la commande.</p>
+    <div class="row-actions"><button class="btn small" data-act="copy-list" ${toBuy.length ? '' : 'disabled'}>📋 Copier la liste</button></div></div>`;
+  if (!toBuy.length && !done.length) return help + empty('✅', 'Rien à racheter : tous les stocks sont au-dessus du seuil critique.');
 
   let html = help;
   if (toBuy.length) {
-    html += `<h3 class="group-title"><span>À commander</span><span>${toBuy.length}</span></h3>
-      <div class="grid">${toBuy.map((it) => card(it, { actions: buyActions(it), showCat: true })).join('')}</div>`;
+    html += `<h3 class="group-title"><span>À commander</span><span>${toBuy.length}</span></h3>${tiles(toBuy, buyFoot)}`;
   }
-  if (inCart.length) {
-    html += `<h3 class="group-title"><span>Dans le panier Courses U</span>
-      <button class="btn small primary" data-act="all-received">✓ Courses reçues (tout)</button></h3>
-      <div class="grid">${inCart.map((it) => card(it, { actions: cartActions(), showCat: true })).join('')}</div>`;
+  if (done.length) {
+    html += `<h3 class="group-title"><span>Déjà dans le panier Courses U</span>
+      <button class="btn small primary" data-act="all-received">✓ Courses reçues (tout)</button></h3>${tiles(done, buyFoot)}`;
   }
   return html;
 }
 
 function viewExpiry() {
   const list = state.items.filter((it) => it.expires_on).sort((a, b) => a.expires_on.localeCompare(b.expires_on));
-  if (!list.length) return empty('📅', 'Aucune date de péremption saisie. Ajoutez-en depuis la fiche d’un aliment.');
+  if (!list.length) return empty('📅', 'Aucune date de péremption saisie. Ajoutez-en depuis la fiche d’un aliment (bouton ⋯).');
   const alert = num(state.cfg.alertDays, 3);
   const soon = list.filter((it) => daysLeft(it) <= alert);
   const later = list.filter((it) => daysLeft(it) > alert);
-  const actions = (it) => `<div class="row-actions">${stockCtrl(it)}<button class="btn small" data-act="clear-exp" title="Retirer la date">✕ Date</button></div>`;
+  const dateFoot = (it) => `<div class="cart-info" style="color:var(--muted)">${new Date(it.expires_on + 'T00:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}</div>${stepper(it)}`;
   let html = '';
-  if (soon.length) html += `<h3 class="group-title"><span>À consommer vite (≤ ${alert} j)</span><span>${soon.length}</span></h3><div class="grid">${soon.map((it) => card(it, { actions: actions(it), showCat: true })).join('')}</div>`;
-  if (later.length) html += `<h3 class="group-title"><span>Plus tard</span><span>${later.length}</span></h3><div class="grid">${later.map((it) => card(it, { actions: actions(it), showCat: true })).join('')}</div>`;
+  if (soon.length) html += `<h3 class="group-title"><span>À consommer vite (≤ ${alert} j)</span><span>${soon.length}</span></h3>${tiles(soon, dateFoot)}`;
+  if (later.length) html += `<h3 class="group-title"><span>Plus tard</span><span>${later.length}</span></h3>${tiles(later, dateFoot)}`;
   return html;
 }
 
@@ -532,16 +555,26 @@ async function onClick(e) {
     case 'add': return openItem(null, { category: CATEGORIES.includes(state.cat) ? state.cat : null });
     case 'scan': return openScanner(onScanLookup);
     case 'settings': return openSettings();
-    case 'edit': $('#dlg-quick').open && $('#dlg-quick').close(); return openItem(it);
-    case 'inc': return patch(it, { qty: num(it.qty) + 1 });
-    case 'dec': return patch(it, { qty: Math.max(0, num(it.qty) - 1) });
-    case 'level': return patch(it, { level: Number(t.dataset.level) });
-    case 'mark-cart': return patch(it, { cart_status: 'in_cart', cart_qty: toOrder(it), cart_note: null });
-    case 'unmark': return patch(it, { cart_status: 'none', cart_qty: null });
+    case 'edit': closeDialog('#dlg-quick'); return openItem(it);
+    case 'inc': return it.mode === 'level'
+      ? patch(it, { level: Math.min(3, num(it.level, 3) + 1) })
+      : patch(it, { qty: num(it.qty) + 1 });
+    case 'dec': {
+      const wasMissing = missing(it);
+      await patch(it, it.mode === 'level'
+        ? { level: Math.max(0, num(it.level, 3) - 1) }
+        : { qty: Math.max(0, num(it.qty) - 1) });
+      return afterConsume(it, wasMissing);
+    }
+    case 'u-add': // le lien s'ouvre dans un nouvel onglet ; on demande au retour si c'est fait
+      hideBanner();
+      return openConfirm(it);
+    case 'confirm': hideBanner(); return openConfirm(it);
+    case 'later': return hideBanner();
+    case 'unmark': return patch(it, { cart_status: 'none', cart_qty: null, cart_added_at: null });
     case 'received': await patch(it, receivedChanges(it)); return toast(`${it.name} : stock mis à jour`);
-    case 'clear-exp': return patch(it, { expires_on: null });
     case 'all-received': {
-      const list = state.items.filter((x) => x.cart_status === 'in_cart');
+      const list = state.items.filter((x) => inCart(x));
       if (!confirm(`Marquer ${list.length} produit(s) comme reçus et remettre leur stock à niveau ?`)) return;
       await Promise.all(list.map((x) => patch(x, receivedChanges(x))));
       return toast('Stocks mis à jour');
@@ -569,16 +602,94 @@ async function patch(it, changes) {
 }
 
 async function copyList() {
-  const list = state.items.filter((it) => isCritical(it) && it.cart_status !== 'in_cart');
+  const list = state.items.filter((it) => missing(it) > 0);
   const groups = {};
   for (const it of list) (groups[it.category || 'Autre'] ||= []).push(it);
   const lines = [`Courses U — ${new Date().toLocaleDateString('fr-FR')}`];
   for (const [cat, items] of Object.entries(groups)) {
     lines.push('', cat);
-    for (const it of items.sort(byName)) lines.push(`- ${it.name}${it.brand ? ` (${it.brand})` : ''} ×${fmt(toOrder(it))}${it.unit && it.mode === 'qty' ? ' ' + it.unit : ''}`);
+    for (const it of items.sort(byName)) lines.push(`- ${it.name}${it.brand ? ` (${it.brand})` : ''} ×${fmt(missing(it))}`);
   }
   try { await navigator.clipboard.writeText(lines.join('\n')); toast('Liste copiée'); }
   catch { prompt('Copiez la liste :', lines.join(' | ')); }
+}
+
+function closeDialog(sel) { const d = $(sel); if (d?.open) d.close(); }
+
+/* =========================================================
+   Bannière « vous venez de consommer… »
+   ========================================================= */
+let bannerTimer;
+function afterConsume(it, wasMissing) {
+  const cur = state.items.find((x) => x.id === it.id) || it;
+  if (!isCritical(cur)) return;
+  const miss = missing(cur);
+  const img = `<div class="b-img">${pic(cur)}</div>`;
+  let text;
+  let actions;
+  if (inCart(cur) && miss === 0) {
+    text = `<b>${esc(cur.name)} est déjà dans le panier</b><span>×${fmt(cartQty(cur))}, ajouté ${esc(relTime(cur.cart_added_at))}. Rien à faire.</span>`;
+    actions = '<button class="btn small" data-act="later">OK</button>';
+  } else if (miss > 0 && (miss !== wasMissing || !inCart(cur))) {
+    const already = inCart(cur) ? ` (${fmt(cartQty(cur))} déjà au panier)` : '';
+    text = `<b>${esc(cur.name)} : stock critique</b><span>Il en faut ${fmt(miss)}${already}.</span>`;
+    actions = `<button class="btn small" data-act="later">Plus tard</button>
+      <a class="btn small primary" href="${esc(uLink(cur))}" target="_blank" rel="noopener" data-act="u-add">🛒 ${inCart(cur) ? 'Compléter' : 'Ajouter'} sur U</a>`;
+  } else return;
+  const b = $('#banner');
+  b.innerHTML = `${img}<div class="b-text">${text}</div><div class="b-actions" data-id="${esc(cur.id)}">${actions}</div>`;
+  b.hidden = false;
+  clearTimeout(bannerTimer);
+  bannerTimer = setTimeout(hideBanner, 15000);
+}
+function hideBanner() { clearTimeout(bannerTimer); $('#banner').hidden = true; }
+
+/* =========================================================
+   Confirmation d'ajout au panier
+   ========================================================= */
+let confirmState = null;
+function openConfirm(it) {
+  if (!it) return;
+  confirmState = { id: it.id, n: Math.max(missing(it), 1) };
+  renderConfirm();
+  $('#dlg-confirm').showModal();
+}
+function renderConfirm() {
+  const it = state.items.find((x) => x.id === confirmState?.id);
+  if (!it) return closeDialog('#dlg-confirm');
+  const already = cartQty(it);
+  $('#confirm-body').innerHTML = `
+    <div class="confirm-item"><div class="b-img">${pic(it)}</div>
+      <div><b>${esc(it.name)}</b>${it.brand ? `<div class="hint">${esc(it.brand)}</div>` : ''}
+      ${already ? `<div class="hint">Déjà ${fmt(already)} au panier</div>` : ''}</div></div>
+    <div class="confirm-qty"><span>Combien en avez-vous ajouté ?</span>
+      <div class="stepper"><button type="button" data-c="-1">−</button><div class="val">${fmt(confirmState.n)}</div><button type="button" data-c="1">+</button></div></div>
+    <p class="hint">L’aliment sera marqué « Au panier » sur tous les appareils, pour ne pas le racheter deux fois.</p>`;
+}
+async function confirmYes() {
+  const it = state.items.find((x) => x.id === confirmState?.id);
+  closeDialog('#dlg-confirm');
+  if (!it) return;
+  state.localCart.add(it.id);
+  await patch(it, {
+    cart_status: 'in_cart',
+    cart_qty: cartQty(it) + confirmState.n,
+    cart_added_at: new Date().toISOString(),
+    cart_note: null,
+  });
+  toast(`🛒 ${it.name} : marqué au panier`);
+}
+
+// Alerte quand un aliment passe « au panier » depuis un autre appareil ou par Claude
+function announceCartChanges(before) {
+  const added = state.items.filter((it) => {
+    const old = before.get(it.id);
+    if (!inCart(it) || state.localCart.has(it.id)) return false;
+    return !old || !inCart(old) || num(old.cart_qty) !== num(it.cart_qty);
+  });
+  state.localCart.clear();
+  if (added.length === 1) toast(`🛒 ${added[0].name} ajouté au panier U`);
+  else if (added.length > 1) toast(`🛒 ${added.length} produits ajoutés au panier U`);
 }
 
 /* =========================================================
@@ -601,7 +712,22 @@ function bindDialogs() {
     if (!t) return;
     if (t.dataset.act === 'scan-field') openScanner((code) => { f.elements.barcode.value = code; });
     if (t.dataset.act === 'delete') deleteItem(f.elements.id.value);
+    if (t.dataset.act === 'photo-clear') setPhoto('');
   });
+  $('#photo-input').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    try { setPhoto(await resizeImage(file)); } catch { toast('Photo illisible'); }
+  });
+  $('#banner').addEventListener('click', onClick);
+  $('#dlg-confirm').addEventListener('click', (e) => {
+    const c = e.target.closest('[data-c]');
+    if (!c || !confirmState) return;
+    confirmState.n = Math.max(1, confirmState.n + Number(c.dataset.c));
+    renderConfirm();
+  });
+  $('#confirm-yes').onclick = confirmYes;
   $('#dlg-quick').addEventListener('click', onClick);
   $('#dlg-quick').addEventListener('close', () => { quickId = null; });
   $('#dlg-scan').addEventListener('close', stopScanner);
@@ -619,12 +745,42 @@ function openItem(it, prefill = {}) {
   }
   f.querySelectorAll('input[name="mode"]').forEach((r) => { r.checked = r.value === data.mode; });
   f.className = data.mode;
+  setPhoto(data.image_url || '', CAT_EMOJI[data.category] || '📦');
   $('#item-title').textContent = it ? 'Modifier l’aliment' : 'Nouvel aliment';
   f.querySelector('.danger-zone').hidden = !it;
   const cats = [...new Set([...CATEGORIES, ...state.items.map((x) => x.category).filter(Boolean)])];
   $('#cat-list').innerHTML = cats.map((c) => `<option value="${esc(c)}">`).join('');
   $('#dlg-item').showModal();
   if (!it && !data.name) setTimeout(() => f.elements.name.focus(), 50);
+}
+
+function setPhoto(url, emoji) {
+  const f = $('#item-form');
+  f.elements.image_url.value = url;
+  const prev = $('#photo-preview');
+  prev.innerHTML = url ? `<img src="${esc(url)}" alt="">` : esc(emoji || CAT_EMOJI[f.elements.category.value] || '📦');
+}
+
+// Réduit la photo (≈ 15 Ko) pour qu'elle se synchronise vite entre appareils
+function resizeImage(file, max = 320) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      const r = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * r);
+      c.height = Math.round(img.height * r);
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, c.width, c.height);
+      ctx.drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      resolve(c.toDataURL('image/jpeg', 0.75));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('image')); };
+    img.src = url;
+  });
 }
 
 async function saveItemForm(e) {
@@ -760,9 +916,8 @@ function refreshQuick() {
   const it = state.items.find((x) => x.id === quickId);
   if (!it) { $('#dlg-quick').close(); return; }
   $('#quick-body').innerHTML = `
-    ${card(it, { showCat: true })}
-    <p class="hint">Ajustez le stock directement, ou ouvrez la fiche complète.</p>
-    <div class="row-actions" data-id="${esc(it.id)}"><button class="btn" data-act="edit">Modifier la fiche</button></div>`;
+    <div style="width:200px;margin:0 auto">${tile(it)}</div>
+    <p class="hint" style="text-align:center">Ajustez le stock avec − et +, ou touchez ⋯ pour la fiche complète.</p>`;
 }
 
 /* =========================================================

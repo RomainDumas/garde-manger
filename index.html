@@ -27,6 +27,15 @@
       </header>
       <div class="sheet-body">
         <input type="hidden" name="id">
+        <div class="photo-field">
+          <div class="photo-preview" id="photo-preview"></div>
+          <div class="photo-actions">
+            <label class="btn">📷 Photo<input type="file" accept="image/*" id="photo-input" hidden></label>
+            <button type="button" class="btn ghost" data-act="photo-clear">Retirer la photo</button>
+            <p class="hint">Prenez une photo du produit, ou scannez son code-barres pour récupérer la photo automatiquement.</p>
+          </div>
+          <input type="hidden" name="image_url">
+        </div>
         <div class="row">
           <label class="grow">Nom<input name="name" required placeholder="ex. Thon au naturel"></label>
           <label class="grow">Marque<input name="brand" placeholder="ex. Petit Navire"></label>
@@ -72,7 +81,6 @@
           <label>Lien de la fiche produit (facultatif)<input name="u_url" type="url" placeholder="https://www.coursesu.com/p/…"></label>
           <label>Produit Courses U retenu<input name="u_product_name" placeholder="rempli automatiquement par Claude"></label>
         </fieldset>
-        <label>Photo (URL)<input name="image_url" type="url" placeholder="facultatif"></label>
         <label>Notes<textarea name="notes" rows="2"></textarea></label>
         <div class="danger-zone"><button type="button" class="btn danger" data-act="delete">Supprimer cet aliment</button></div>
       </div>
@@ -116,6 +124,18 @@
     <div class="sheet-body" id="settings-body"></div>
   </dialog>
 
+  <!-- Confirmation d'ajout au panier -->
+  <dialog id="dlg-confirm" class="sheet small">
+    <header class="sheet-head">
+      <button type="button" class="btn ghost" data-close>Non</button>
+      <h2>Ajouté au panier ?</h2>
+      <button type="button" class="btn primary" id="confirm-yes">Oui, ajouté</button>
+    </header>
+    <div class="sheet-body" id="confirm-body"></div>
+  </dialog>
+
+  <!-- Bannière de consommation -->
+  <div id="banner" role="status" aria-live="polite" hidden></div>
   <div id="toast" role="status" aria-live="polite"></div>
   <script type="module" src="app.js"></script>
 </body>

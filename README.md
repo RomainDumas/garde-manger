@@ -71,14 +71,18 @@ Le jeton ne donne accès qu'à la liste de courses et au statut panier. Pour le 
 
 | Onglet | Rôle |
 |---|---|
-| **Stock** | Tous les aliments, classés par rayon. Les boutons **− / +** servent pour les quantités, les boutons **Vide / Bas / Moyen / Plein** pour les niveaux. Touchez un aliment pour ouvrir sa fiche. |
-| **À racheter** | Les aliments en stock critique avec la quantité à commander, puis ceux déjà dans le panier. |
+| **Stock** | Tuiles photo rangées par rayon : **−** quand vous consommez, **+** quand vous rangez, **⋯** pour la fiche. |
+| **À racheter** | Ce qui manque (avec « 1 sur 2 au panier » si c'est partiel), puis ce qui est déjà au panier Courses U. |
 | **Péremption** | Les aliments triés par date, avec une alerte avant la date limite (3 jours par défaut, réglable). |
 
-- **📷 Scanner** : si le produit est déjà connu, sa fiche rapide s'ouvre. Sinon, l'appli crée une fiche pré-remplie avec les informations d'[Open Food Facts](https://fr.openfoodfacts.org) (nom, marque, photo).
-- **Suivi en quantité** : le produit devient critique quand le stock est inférieur ou égal au seuil. On commande alors `cible − stock`, ou la « quantité à commander » si aucune cible n'est fixée.
-- **Suivi en niveau** : le produit devient critique au niveau choisi. On commande alors la « quantité à commander ».
+- **Stock critique en direct** : dès qu'un **−** fait passer un aliment sous son seuil, une bannière propose **🛒 Ajouter sur U** (ouvre la fiche Courses U ; au retour, l'appli demande « Ajouté au panier ? » et combien) ou **Plus tard** (Claude s'en chargera à la demande).
+- **Pas de doublon** : un aliment déjà au panier l'affiche partout (« 🛒 Au panier ×1 », ou « 🛒 1 sur 2 » s'il en manque), avec l'heure d'ajout ; la bannière dit alors « déjà dans le panier ». Les ajouts faits sur un autre appareil ou par Claude s'affichent en direct.
+- **📷 Scanner** : produit connu → fiche rapide ; sinon, fiche pré-remplie via [Open Food Facts](https://fr.openfoodfacts.org) (nom, marque, photo). Dans la fiche, **📷 Photo** permet aussi de photographier le produit.
+- **Suivi en quantité** : critique quand le stock ≤ seuil ; on commande `cible − stock` (ou la « quantité à commander » sans cible).
+- **Suivi en niveau** : − / + font passer Plein → Moyen → Bas → Vide ; critique au niveau choisi.
 - **Lien Courses U** (facultatif) : collez l'URL de la fiche produit pour imposer un produit précis.
+
+> Après une mise à jour de l'appli, relancez [`supabase/schema.sql`](supabase/schema.sql) dans le SQL Editor : il ajoute ce qui manque sans toucher à vos données.
 
 ## Fichiers
 
