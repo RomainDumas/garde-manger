@@ -41,6 +41,7 @@
   const img = imgs.find((i) => i.src.includes('_H1N1_')) || imgs[0];
 
   return {
+    u_url: location.origin + location.pathname,
     u_product_name: full,
     name: name || full,
     brand,

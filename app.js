@@ -263,6 +263,7 @@ const root = $('#root');
    Démarrage
    ========================================================= */
 async function boot() {
+  takeImport();
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     navigator.serviceWorker.register('sw.js').catch(() => {});
   }
@@ -290,6 +291,65 @@ async function startApp() {
   window.addEventListener('online', () => { net(); reload(); });
   window.addEventListener('offline', net);
   net();
+  window.addEventListener('hashchange', () => { takeImport(); applyImport(); });
+  applyImport();
+}
+
+/* ---------- Produit envoyé par le favori « Envoyer au Garde-manger » ---------- */
+// Le favori, touché sur une fiche Courses U, ouvre l'appli avec #u=<infos du produit>
+function takeImport() {
+  const m = location.hash.match(/^#u=(.+)$/);
+  if (!m) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  try {
+    const info = JSON.parse(decodeURIComponent(m[1]));
+    if (info && typeof info === 'object' && /^https:\/\/www\.coursesu\.com\//.test(info.u_url || '')) {
+      sessionStorage.setItem('gm.import', JSON.stringify(info)); // gardé le temps de se connecter
+    }
+  } catch { toast('Produit illisible'); }
+}
+
+const uProductId = (url) => (String(url || '').match(/(\d+)\.html/) || [])[1] || null;
+const str = (v, max = 300) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
+
+// Mêmes règles que Claude : on ne remplace jamais une saisie, sauf le prix
+function importChanges(it, info) {
+  const img = typeof info.image_path === 'string' && /^\/dw\/image\/[\w\-./]+$/.test(info.image_path) && !info.image_path.includes('..')
+    ? `https://static.coursesu.com${info.image_path}?sw=300&sh=300` : null;
+  const price = Number(info.u_price);
+  const c = {};
+  const fill = (k, v) => { if (v && !(it && it[k])) c[k] = v; };
+  fill('name', str(info.name));
+  fill('brand', str(info.brand, 80));
+  fill('category', str(info.category, 80));
+  fill('barcode', /^\d{8,14}$/.test(info.barcode || '') ? info.barcode : null);
+  fill('unit', str(info.unit, 30));
+  fill('u_url', info.u_url);
+  if (img && !(it && String(it.image_url || '').startsWith('data:'))) c.image_url = img;
+  if (str(info.u_product_name)) c.u_product_name = str(info.u_product_name);
+  if (price > 0 && price < 10000) c.u_price = price;
+  if (str(info.u_unit_price, 40)) c.u_unit_price = str(info.u_unit_price, 40);
+  c.enriched_url = (it && it.u_url) || info.u_url;
+  return c;
+}
+
+async function applyImport() {
+  const raw = sessionStorage.getItem('gm.import');
+  if (!raw) return;
+  sessionStorage.removeItem('gm.import');
+  const info = JSON.parse(raw);
+  const pid = uProductId(info.u_url);
+  const it = state.items.find((x) => (pid && uProductId(x.u_url) === pid) || (info.barcode && x.barcode === info.barcode));
+  if (it) {
+    await patch(it, importChanges(it, info));
+    toast(`Fiche « ${it.name} » mise à jour depuis Courses U`);
+    openItem(it);
+  } else {
+    const c = importChanges(null, info);
+    openItem(null, c);
+    $('#item-form').dataset.extra = JSON.stringify({ u_price: c.u_price ?? null, u_unit_price: c.u_unit_price ?? null, enriched_url: c.enriched_url });
+    toast('Nouveau produit : réglez le stock et le seuil, puis enregistrez');
+  }
 }
 
 async function reload() {
@@ -774,6 +834,7 @@ function bindDialogs() {
 function openItem(it, prefill = {}) {
   const f = $('#item-form');
   f.reset();
+  f.dataset.extra = '';
   const data = it ? { ...it } : normalize({ qty: 1, threshold: 1, ...prefill });
   f.elements.auto_reorder.checked = data.auto_reorder !== false;
   f.dataset.status = data.cart_status || 'none';
@@ -879,6 +940,7 @@ async function saveItemForm(e) {
   if (!obj.name && !obj.u_url) return toast('Indiquez un nom ou un lien Courses U');
   obj.name ??= '';
   const id = fd.get('id');
+  if (!id && f.dataset.extra) Object.assign(obj, JSON.parse(f.dataset.extra));
   try {
     if (id) await state.store.update(id, obj);
     else await state.store.insert(obj);
@@ -1029,6 +1091,18 @@ function openSettings() {
       </div>
     </section>
     <section class="settings-section">
+      <h3>🔖 Favori « Envoyer au Garde-manger »</h3>
+      <p class="hint">Sur une fiche produit Courses U, touchez ce favori : l’appli s’ouvre et crée ou complète la fiche (nom, marque, rayon, code-barres, photo, prix).</p>
+      <ol class="hint steps">
+        <li>Touchez « Copier le favori » ci-dessous.</li>
+        <li>Dans Safari, ajoutez n’importe quelle page aux favoris (bouton Partager → Ajouter un signet), nommez-le « Envoyer au Garde-manger ».</li>
+        <li>Ouvrez les signets, touchez « Modifier », choisissez ce signet et remplacez son adresse par le texte copié.</li>
+      </ol>
+      <div class="row-actions" style="justify-content:flex-start"><button class="btn" data-set="copy-bm">Copier le favori</button></div>
+      <textarea id="bm-code" readonly rows="2" class="bm-code" aria-label="Adresse du favori"></textarea>
+      <p class="hint">Ouvert depuis Safari, l’appli peut demander de vous connecter une première fois.</p>
+    </section>
+    <section class="settings-section">
       <h3>🤖 Jeton pour Claude</h3>
       <p class="hint">Ce jeton permet à Claude, sur votre Mac, de lire la liste « À racheter » et de marquer les produits ajoutés au panier, sans connaître votre mot de passe.
       Copiez-le dans le fichier <code>.env.local</code> du dossier de l’appli. En générer un nouveau désactive l’ancien.</p>
@@ -1061,11 +1135,30 @@ function openSettings() {
         $('#token-out').dataset.token = token;
       } catch (er) { toast(`Échec : ${er.message || er}`); }
     }
+    if (a === 'copy-bm') {
+      const ta = $('#bm-code');
+      if (!ta.value) return toast('Favori en préparation, réessayez dans un instant');
+      ta.select();
+      navigator.clipboard.writeText(ta.value).then(() => toast('Favori copié'), () => toast('Texte sélectionné : touchez « Copier »'));
+    }
     if (a === 'copy-token') {
       try { await navigator.clipboard.writeText($('#token-out').dataset.token); toast('Jeton copié'); } catch { toast('Sélectionnez le jeton pour le copier'); }
     }
   };
   $('#dlg-settings').showModal();
+  bookmarklet().then((code) => { $('#bm-code').value = code; }, () => { $('#bm-code').value = ''; });
+}
+
+// Favori : l'extracteur de fiche Courses U (scripts/extract-coursesu.js), qui renvoie ensuite vers l'appli
+async function bookmarklet() {
+  const res = await fetch('scripts/extract-coursesu.js', { cache: 'no-store' });
+  if (!res.ok) throw new Error('extracteur introuvable');
+  const extractor = (await res.text()).trim().replace(/;?$/, '');
+  const app = location.origin + location.pathname;
+  const code = `(()=>{const i=${extractor};`
+    + `if(!i.u_product_name||!/coursesu\\.com$/.test(location.hostname)){alert('Ouvrez une fiche produit Courses U, puis touchez ce favori.');return;}`
+    + `location.href=${JSON.stringify(app)}+'#u='+encodeURIComponent(JSON.stringify(i));})()`;
+  return 'javascript:' + encodeURIComponent(code);
 }
 
 function exportData() {
