@@ -1,0 +1,43 @@
+// État d'une page Courses U (lecture seule, utilisé par l'appli Android) :
+// produit affiché et sa quantité au panier, connexion, magasin choisi, vérification anti-robot.
+(() => {
+  const vis = (e) => !!(e && e.offsetParent);
+  const outsideMini = (e) => !e.closest('[class*="mini"]');
+  const challenge = /un instant|just a moment|attention required/i.test(document.title);
+  const p = [...document.querySelectorAll('script[type="application/ld+json"]')]
+    .map((s) => { try { return JSON.parse(s.textContent); } catch { return {}; } })
+    .find((x) => x['@type'] === 'Product') || {};
+  const uid = p.mpn || (/^\/p\//.test(location.pathname) ? (location.pathname.match(/(\d+)\.html$/) || [])[1] : null) || null;
+
+  let qty = null;
+  let canAdd = false;
+  if (uid) {
+    const bag = [...document.querySelectorAll('.pdp-add-to-cart[data-pid], .product-button__bag[data-pid]')].find((e) => e.dataset.pid === uid && outsideMini(e));
+    const inc = [...document.querySelectorAll('.product-button__inc')].find((e) => e.dataset.id === uid && outsideMini(e));
+    canAdd = vis(bag) || vis(inc);
+    qty = 0;
+    if (vis(inc)) {
+      const input = (bag || inc).closest('fieldset, form, [class*="actions"]')?.querySelector('input[name="Quantity"]');
+      if (input) qty = Number(input.value) || 0;
+    } else {
+      const mini = [...document.querySelectorAll('[class*="mini"] .product-button__inc')].find((e) => e.dataset.id === uid);
+      const mi = mini?.closest('li, [class*="item"], form, fieldset')?.querySelector('input[name="Quantity"]');
+      if (mi) qty = Number(mi.value) || 0;
+    }
+  }
+  const noStore = [...document.querySelectorAll('[data-no-store-cta], .pdp-no-store-cta')].some((e) => vis(e) && outsideMini(e));
+  const storeEl = document.querySelector('.cu-shipping-methods-store');
+  const store = canAdd || (vis(storeEl) && storeEl.textContent.trim().length > 0 && !noStore);
+  const profile = [...document.querySelectorAll('.profile-name, .fake-ark-profile-block')].find(vis);
+  const logged = !!profile && !/se connecter/i.test(profile.textContent);
+  return {
+    url: location.origin + location.pathname,
+    challenge,
+    product: uid,
+    name: p.name || null,
+    qty,
+    canAdd,
+    store,
+    logged,
+  };
+})()

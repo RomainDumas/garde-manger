@@ -665,6 +665,8 @@ async function onClick(e) {
     }
     case 'u-add': // le lien s'ouvre dans un nouvel onglet ; on demande au retour si c'est fait
       hideBanner();
+      // Appli Android : le Courses U intégré voit l'ajout lui-même et se referme tout seul
+      if (it && window.GMAndroid?.prepareAdd) return window.GMAndroid.prepareAdd(it.id);
       return openConfirm(it);
     case 'confirm': hideBanner(); return openConfirm(it);
     case 'later': return hideBanner();
@@ -748,6 +750,24 @@ function hideBanner() { clearTimeout(bannerTimer); $('#banner').hidden = true; }
    Confirmation d'ajout au panier
    ========================================================= */
 let confirmState = null;
+// Appelés par l'appli Android (panneau Courses U ouvert depuis « Ajouter sur U »)
+window.gmToast = (msg) => toast(msg);
+window.gmAndroidAdded = (id, qty, url, name) => {
+  const it = state.items.find((x) => x.id === id);
+  if (!it) return;
+  const changes = { cart_status: 'in_cart', cart_qty: Math.max(num(qty), 1), cart_added_at: new Date().toISOString(), cart_note: null };
+  if (!it.u_url && url) changes.u_url = url;
+  if (name) changes.u_product_name = name;
+  state.localCart.add(id);
+  patch(it, changes);
+  toast(`🛒 ${it.name || name || 'Produit'} : ${num(qty)} au panier`);
+};
+window.gmAndroidClosed = (id, added) => {
+  if (added) return;
+  const it = state.items.find((x) => x.id === id);
+  if (it) openConfirm(it); // ajout non détecté (fait depuis une page de recherche…) : on demande
+};
+
 function openConfirm(it) {
   if (!it) return;
   confirmState = { id: it.id, n: Math.max(missing(it) || toOrder(it), 1) };
