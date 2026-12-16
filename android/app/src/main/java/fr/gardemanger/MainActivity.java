@@ -28,6 +28,11 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import java.util.Arrays;
+
+import com.google.mlkit.vision.common.InputImage;
+import com.google.mlkit.vision.text.TextRecognition;
+import com.google.mlkit.vision.text.TextRecognizer;
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -47,6 +52,7 @@ public class MainActivity extends Activity {
     WebView appView, workerView;
     private LinearLayout workerPanel;
     private TextView alertBar, panelTitle;
+    private TextRecognizer ocr; // ML Kit, créé au premier usage
     private static final String PANEL_HINT = "Courses U — connectez-vous ou passez la vérification si besoin, puis touchez « Fermer ».";
     private FrameLayout root;
     private Automation auto;
@@ -302,6 +308,11 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void ocrResult(String reqId, String text) {
+        String js = "window.gmOcrResult && gmOcrResult(" + JSONObject.quote(reqId) + "," + (text == null ? "null" : JSONObject.quote(text)) + ")";
+        runOnUiThread(() -> appView.evaluateJavascript(js, null));
+    }
+
     private void toastInApp(String msg) {
         appView.evaluateJavascript("window.gmToast && gmToast(" + JSONObject.quote(msg) + ")", null);
     }
@@ -382,6 +393,28 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void openCoursesU() { if (trusted()) runOnUiThread(() -> showWorker("https://www.coursesu.com/", "manual", null)); }
+
+        /** Lecture de texte (ML Kit, sur la tablette) : l'appli envoie une image JPEG en base64, reçoit le texte via gmOcrResult. */
+        @JavascriptInterface
+        public boolean hasOcr() { return trusted(); }
+
+        @JavascriptInterface
+        public void ocr(String reqId, String jpegBase64) {
+            if (!trusted() || jpegBase64 == null || jpegBase64.length() > 4_000_000) return;
+            try {
+                byte[] bytes = android.util.Base64.decode(jpegBase64, android.util.Base64.DEFAULT);
+                android.graphics.Bitmap bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                if (bmp == null) { ocrResult(reqId, null); return; }
+                synchronized (MainActivity.this) {
+                    if (ocr == null) ocr = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
+                }
+                ocr.process(InputImage.fromBitmap(bmp, 0))
+                        .addOnSuccessListener(t -> ocrResult(reqId, t.getText()))
+                        .addOnFailureListener(e -> ocrResult(reqId, null));
+            } catch (Exception e) {
+                ocrResult(reqId, null);
+            }
+        }
 
         @JavascriptInterface
         public void prepareAdd(String itemId) {

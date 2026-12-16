@@ -74,7 +74,9 @@
         </div>
         <div class="row">
           <label>Quantité à commander<input name="order_qty" type="number" step="any" min="1" inputmode="decimal"></label>
-          <label>Date de péremption<input name="expires_on" type="date"></label>
+          <label>Date de péremption
+            <span class="date-row"><input name="expires_on" type="date"><button type="button" class="btn small" id="ocr-date" hidden title="Lire la date sur l’emballage avec la caméra">📅 Lire</button></span>
+          </label>
         </div>
 
         <fieldset>
@@ -119,6 +121,21 @@
     <div class="sheet-body">
       <video id="photo-video" playsinline muted autoplay></video>
       <p class="hint" id="photo-msg">Présentez le produit devant la caméra.</p>
+    </div>
+  </dialog>
+
+  <!-- Lecture de la date de péremption (caméra + reconnaissance de texte sur la tablette Android) -->
+  <dialog id="dlg-ocr" class="sheet">
+    <header class="sheet-head">
+      <button type="button" class="btn ghost" data-close>Annuler</button>
+      <h2>Lire la date</h2>
+      <button type="button" class="btn primary" id="ocr-ok" disabled>Valider</button>
+    </header>
+    <div class="sheet-body">
+      <video id="ocr-video" playsinline muted autoplay></video>
+      <div class="ocr-result" id="ocr-result">…</div>
+      <p class="hint" id="ocr-msg">Présentez la date de l’emballage devant la caméra, à 15–25 cm, sans reflet.</p>
+      <p class="hint ocr-raw" id="ocr-raw"></p>
     </div>
   </dialog>
 

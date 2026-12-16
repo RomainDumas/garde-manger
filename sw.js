@@ -1,8 +1,8 @@
 // Service worker : l'appli s'ouvre même hors ligne.
 // Changez VERSION à chaque mise en ligne pour forcer la mise à jour du cache.
-const VERSION = 'gm-v18';
+const VERSION = 'gm-v19';
 const SHELL = [
-  './', './index.html', './styles.css', './app.js', './config.js', './manifest.webmanifest',
+  './', './index.html', './styles.css', './app.js', './ocr-dates.js', './config.js', './manifest.webmanifest',
   './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png',
 ];
 const CDN = ['cdn.jsdelivr.net', 'unpkg.com', 'esm.sh'];

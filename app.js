@@ -1,4 +1,5 @@
 import { DEFAULT_CONFIG } from './config.js';
+import { findExpiryDate } from './ocr-dates.js';
 
 /* =========================================================
    Constantes
@@ -641,6 +642,7 @@ async function onClick(e) {
     case 'scan': return openScanner(onScanLookup);
     case 'settings': return openSettings();
     case 'edit': closeDialog('#dlg-quick'); return openItem(it);
+    case 'read-date': return readDate(async (d) => { await patch(it, { expires_on: d }); toast(`📅 ${it.name} : ${frDate(d)}`); refreshQuick(); });
     case 'inc': return it.mode === 'level'
       ? patch(it, { level: Math.min(3, num(it.level, 3) + 1) })
       : patch(it, { qty: num(it.qty) + 1 });
@@ -839,6 +841,10 @@ function bindDialogs() {
   $('#confirm-yes').onclick = confirmYes;
   $('#photo-shoot').onclick = shootPhoto;
   $('#dlg-photo').addEventListener('close', stopPhotoCam);
+  $('#dlg-ocr').addEventListener('close', stopOcr);
+  $('#ocr-ok').onclick = () => { const d = ocr.date; const cb = ocr.cb; closeDialog('#dlg-ocr'); if (d && cb) cb(d); };
+  $('#ocr-date').hidden = !hasOcr();
+  $('#ocr-date').onclick = () => readDate((d) => { $('#item-form').elements.expires_on.value = d; toast(`Date lue : ${frDate(d)}`); });
   $('#dlg-quick').addEventListener('click', onClick);
   $('#dlg-quick').addEventListener('close', () => { quickId = null; });
   $('#dlg-scan').addEventListener('close', stopScanner);
@@ -911,6 +917,73 @@ function shootPhoto() {
   c.getContext('2d').drawImage(video, (video.videoWidth - side) / 2, (video.videoHeight - side) / 2, side, side, 0, 0, 320, 320);
   setPhoto(c.toDataURL('image/jpeg', 0.75));
   closeDialog('#dlg-photo');
+}
+
+/* ---------- Lecture de la date de péremption ----------
+   La caméra filme, une image est envoyée toutes les 0,7 s à la tablette (ML Kit, sans Internet),
+   le texte lu est analysé par findExpiryDate. La même date lue deux fois de suite est proposée ; on valide. */
+const hasOcr = () => { try { return !!window.GMAndroid?.hasOcr?.(); } catch { return false; } };
+const frDate = (d) => new Date(d + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+const ocr = { stream: null, timer: null, busy: false, seq: 0, last: null, date: null, cb: null };
+window.gmOcrResult = (id, text) => {
+  if (id !== String(ocr.seq) || !ocr.stream) return;
+  ocr.busy = false;
+  const raw = (text || '').replace(/\s+/g, ' ').trim();
+  $('#ocr-raw').textContent = raw ? `Texte lu : ${raw.slice(0, 160)}` : '';
+  const r = findExpiryDate(text || '');
+  if (!r) { ocr.last = null; return; }
+  if (r.date === ocr.last && r.date !== ocr.date) { // lue deux fois de suite : on la propose
+    ocr.date = r.date;
+    $('#ocr-result').textContent = `📅 ${frDate(r.date)}`;
+    $('#ocr-result').classList.add('found');
+    $('#ocr-ok').disabled = false;
+    $('#ocr-msg').textContent = r.all.length > 1
+      ? `Autres dates vues : ${r.all.filter((x) => x !== r.date).map(frDate).join(', ')}. Touchez « Valider » si la date est juste.`
+      : 'Touchez « Valider » si la date est juste.';
+  }
+  ocr.last = r.date;
+};
+async function readDate(cb) {
+  if (!hasOcr()) return toast('Lecture de date : disponible sur la tablette Android');
+  Object.assign(ocr, { cb, date: null, last: null, busy: false });
+  const video = $('#ocr-video');
+  video.classList.toggle('mirror', (state.cfg.camera || 'user') === 'user');
+  $('#ocr-result').textContent = '…';
+  $('#ocr-result').classList.remove('found');
+  $('#ocr-raw').textContent = '';
+  $('#ocr-ok').disabled = true;
+  $('#ocr-msg').textContent = 'Démarrage de la caméra…';
+  $('#dlg-ocr').showModal();
+  try {
+    ocr.stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: state.cfg.camera || 'user', width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false,
+    });
+    video.srcObject = ocr.stream;
+    await video.play();
+    $('#ocr-msg').textContent = 'Présentez la date de l’emballage devant la caméra, à 15–25 cm, sans reflet.';
+  } catch (e) {
+    $('#ocr-msg').textContent = `Caméra indisponible (${e?.message || e}).`;
+    return;
+  }
+  const canvas = document.createElement('canvas');
+  ocr.timer = setInterval(() => {
+    if (ocr.busy || !video.videoWidth) return;
+    const r = Math.min(1, 1600 / video.videoWidth);
+    canvas.width = Math.round(video.videoWidth * r);
+    canvas.height = Math.round(video.videoHeight * r);
+    canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+    ocr.busy = true;
+    ocr.seq += 1;
+    setTimeout(() => { if (ocr.busy) ocr.busy = false; }, 4000); // réponse perdue : on continue
+    window.GMAndroid.ocr(String(ocr.seq), canvas.toDataURL('image/jpeg', 0.85).split(',')[1]);
+  }, 700);
+}
+function stopOcr() {
+  clearInterval(ocr.timer);
+  ocr.timer = null;
+  ocr.stream?.getTracks().forEach((t) => t.stop());
+  ocr.stream = null;
+  $('#ocr-video').srcObject = null;
 }
 
 // Réduit la photo (≈ 15 Ko) pour qu'elle se synchronise vite entre appareils
@@ -1087,7 +1160,8 @@ function refreshQuick() {
   if (!it) { $('#dlg-quick').close(); return; }
   $('#quick-body').innerHTML = `
     <div style="width:200px;margin:0 auto">${tile(it)}</div>
-    <p class="hint" style="text-align:center">Ajustez le stock avec − et +, ou touchez ⋯ pour la fiche complète.</p>`;
+    <p class="hint" style="text-align:center">Ajustez le stock avec − et +, ou touchez ⋯ pour la fiche complète.</p>
+    ${hasOcr() ? `<div class="row-actions" data-id="${esc(it.id)}"><button class="btn" data-act="read-date">📅 Lire la date de péremption${it.expires_on ? ` (${esc(frDate(it.expires_on))})` : ''}</button></div>` : ''}`;
 }
 
 /* =========================================================
