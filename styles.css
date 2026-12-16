@@ -77,13 +77,22 @@ main { max-width: 1100px; margin: 0 auto; padding: 16px 20px; }
   flex: 1 1 260px; padding: 11px 14px; border-radius: 12px; border: 1px solid var(--line);
   background: var(--card); font-size: 16px;
 }
-.chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; flex: 1 1 100%; }
-.chips::-webkit-scrollbar { display: none; }
-.chip {
-  border: 1px solid var(--line); background: var(--card); border-radius: 99px; padding: 6px 13px;
-  white-space: nowrap; cursor: pointer; font-size: 14px;
+.filter-wrap { position: relative; margin-left: auto; }
+.filter-btn { display: inline-flex; align-items: center; gap: 6px; padding: 10px 12px; white-space: nowrap; }
+.filter-btn.on { background: var(--text); color: var(--bg); border-color: var(--text); }
+.filter-btn span:empty { display: none; }
+.filter-menu {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; min-width: 260px; max-height: 70vh; overflow-y: auto;
+  background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 6px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .15);
 }
-.chip.on { background: var(--text); color: var(--bg); border-color: var(--text); }
+.filter-head { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 700; padding: 10px 10px 4px; }
+.filter-opt {
+  display: block; width: 100%; text-align: left; border: 0; background: none; padding: 10px 12px; border-radius: 10px;
+  font-size: 15px; cursor: pointer; color: var(--text);
+}
+.filter-opt:hover { background: var(--bg); }
+.filter-opt.on { font-weight: 700; }
 
 /* ---------- Listes ---------- */
 .group-title {

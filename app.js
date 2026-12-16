@@ -260,7 +260,8 @@ const state = {
   items: [],
   view: localStorage.getItem('gm.view') || 'stock',
   q: '',
-  cat: 'Tout',
+  cat: 'Tout', // filtre : 'Tout', '__crit' (à racheter) ou un rayon
+  sort: localStorage.getItem('gm.sort') === 'cat' ? 'cat' : 'alpha', // ordre alphabétique ou regroupé par rayon
   localCart: new Set(), // ajouts au panier faits depuis cet appareil (pas d'alerte en double)
 };
 const root = $('#root');
@@ -416,7 +417,13 @@ function renderToolbar() {
   if (state.view === 'stock') {
     tb.innerHTML = `<div class="toolbar">
       <input class="search" type="search" placeholder="Rechercher un aliment, une marque, un code-barres…" value="${esc(state.q)}">
-      <div class="chips" id="chips"></div></div>`;
+      <div class="filter-wrap">
+        <button class="btn filter-btn" data-act="filter" aria-label="Trier et filtrer" aria-expanded="false" title="Trier et filtrer">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M3 5h18l-7 8.5V19l-4 2v-7.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+          <span id="filter-label"></span>
+        </button>
+        <div class="filter-menu" id="chips" hidden></div>
+      </div></div>`;
     renderChips();
   } else tb.innerHTML = '';
 }
@@ -434,7 +441,25 @@ function renderChips() {
   const nCrit = state.items.filter((it) => missing(it) > 0).length;
   const chips = [['Tout', 'Tout'], ['__crit', `⚠️ À racheter (${nCrit})`], ...categoriesInUse().map((c) => [c, `${CAT_EMOJI[c] || '📦'} ${c}`])];
   if (!chips.some(([v]) => v === state.cat)) state.cat = 'Tout';
-  el.innerHTML = chips.map(([v, l]) => `<button class="chip ${state.cat === v ? 'on' : ''}" data-cat="${esc(v)}">${esc(l)}</button>`).join('');
+  const opt = (attr, v, l, on) => `<button class="filter-opt ${on ? 'on' : ''}" ${attr}="${esc(v)}">${on ? '✓ ' : ''}${esc(l)}</button>`;
+  el.innerHTML = `<div class="filter-head">Trier</div>
+    ${opt('data-sort', 'alpha', '🔤 Ordre alphabétique', state.sort === 'alpha')}
+    ${opt('data-sort', 'cat', '🗂️ Par rayon', state.sort === 'cat')}
+    <div class="filter-head">Afficher</div>
+    ${chips.map(([v, l]) => opt('data-cat', v, l === 'Tout' ? 'Tous les aliments' : l, state.cat === v)).join('')}`;
+  // Le bouton montre le filtre actif
+  const active = state.cat !== 'Tout';
+  const btn = document.querySelector('.filter-btn');
+  btn.classList.toggle('on', active);
+  $('#filter-label').textContent = active ? (chips.find(([v]) => v === state.cat)?.[1] || '') : '';
+}
+
+function toggleFilter(open) {
+  const menu = $('#chips');
+  if (!menu) return;
+  const show = open ?? menu.hidden;
+  menu.hidden = !show;
+  document.querySelector('.filter-btn')?.setAttribute('aria-expanded', String(show));
 }
 
 function renderContent() {
@@ -521,6 +546,7 @@ function viewStock() {
   if (state.cat === '__crit') list = list.filter((it) => missing(it) > 0);
   else if (state.cat !== 'Tout') list = list.filter((it) => (it.category || 'Autre') === state.cat);
   if (!list.length) return empty('🔍', 'Aucun aliment ne correspond.');
+  if (state.sort === 'alpha') return tiles(list.sort(byName));
 
   const groups = new Map();
   for (const c of categoriesInUse()) groups.set(c, []);
@@ -576,7 +602,8 @@ function viewExpiry() {
    Actions
    ========================================================= */
 async function onClick(e) {
-  const t = e.target.closest('[data-act],[data-view],[data-cat]');
+  const t = e.target.closest('[data-act],[data-view],[data-cat],[data-sort]');
+  if (!e.target.closest('.filter-wrap')) toggleFilter(false);
   if (!t || t.disabled) return;
   if (t.dataset.view) {
     state.view = t.dataset.view;
@@ -584,7 +611,14 @@ async function onClick(e) {
     window.scrollTo({ top: 0 });
     return renderView();
   }
-  if (t.dataset.cat !== undefined) { state.cat = t.dataset.cat; return renderView(); }
+  if (t.dataset.cat !== undefined) { state.cat = t.dataset.cat; toggleFilter(false); return renderView(); }
+  if (t.dataset.sort) {
+    state.sort = t.dataset.sort;
+    localStorage.setItem('gm.sort', state.sort);
+    toggleFilter(false);
+    return renderView();
+  }
+  if (t.dataset.act === 'filter') return toggleFilter();
 
   const id = t.closest('[data-id]')?.dataset.id;
   const it = id ? state.items.find((x) => x.id === id) : null;
