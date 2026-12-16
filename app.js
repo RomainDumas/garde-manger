@@ -261,8 +261,6 @@ const state = {
   items: [],
   view: localStorage.getItem('gm.view') || 'stock',
   q: '',
-  cat: 'Tout', // filtre : 'Tout', '__crit' (à racheter) ou un rayon
-  sort: localStorage.getItem('gm.sort') === 'cat' ? 'cat' : 'alpha', // ordre alphabétique ou regroupé par rayon
   localCart: new Set(), // ajouts au panier faits depuis cet appareil (pas d'alerte en double)
 };
 const root = $('#root');
@@ -393,7 +391,7 @@ function renderShell() {
       <button class="icon-btn primary" data-act="add" aria-label="Ajouter un aliment" title="Ajouter">+</button>
     </div>
   </header>
-  <main><div id="toolbar"></div><div id="content"></div></main>`;
+  <main><div id="content"></div></main>`;
   root.onclick = onClick;
   root.oninput = (e) => {
     if (e.target.matches('.search')) {
@@ -409,10 +407,8 @@ function renderShell() {
   root.onkeydown = (e) => {
     if (e.key === 'Escape' && e.target.matches('.search')) { e.target.value = ''; state.q = ''; renderContent(); e.target.blur(); }
   };
-  toolbarView = null;
 }
 
-let toolbarView = null;
 function renderView() {
   if (!$('#content')) return;
   document.querySelectorAll('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.view === state.view));
@@ -420,61 +416,9 @@ function renderView() {
   const nExp = state.items.filter((it) => { const d = daysLeft(it); return d !== null && d <= num(state.cfg.alertDays, 3); }).length;
   setCount('c-buy', nBuy);
   setCount('c-exp', nExp);
-  if (toolbarView !== state.view) renderToolbar();
-  else if (state.view === 'stock') renderChips();
   renderContent();
 }
 function setCount(id, n) { const el = $('#' + id); el.textContent = n || ''; el.dataset.n = n; }
-
-function renderToolbar() {
-  toolbarView = state.view;
-  const tb = $('#toolbar');
-  if (state.view === 'stock') {
-    tb.innerHTML = `<div class="toolbar">
-      <div class="filter-wrap">
-        <button class="btn filter-btn" data-act="filter" aria-label="Trier et filtrer" aria-expanded="false" title="Trier et filtrer">
-          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M3 5h18l-7 8.5V19l-4 2v-7.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
-          <span id="filter-label"></span>
-        </button>
-        <div class="filter-menu" id="chips" hidden></div>
-      </div></div>`;
-    renderChips();
-  } else tb.innerHTML = '';
-}
-
-function categoriesInUse() {
-  const used = new Set(state.items.map((it) => it.category || 'Autre'));
-  const known = CATEGORIES.filter((c) => used.has(c));
-  const extra = [...used].filter((c) => !CATEGORIES.includes(c)).sort((a, b) => a.localeCompare(b, 'fr'));
-  return [...known, ...extra];
-}
-
-function renderChips() {
-  const el = $('#chips');
-  if (!el) return;
-  const nCrit = state.items.filter((it) => missing(it) > 0).length;
-  const chips = [['Tout', 'Tout'], ['__crit', `⚠️ À racheter (${nCrit})`], ...categoriesInUse().map((c) => [c, `${CAT_EMOJI[c] || '📦'} ${c}`])];
-  if (!chips.some(([v]) => v === state.cat)) state.cat = 'Tout';
-  const opt = (attr, v, l, on) => `<button class="filter-opt ${on ? 'on' : ''}" ${attr}="${esc(v)}">${on ? '✓ ' : ''}${esc(l)}</button>`;
-  el.innerHTML = `<div class="filter-head">Trier</div>
-    ${opt('data-sort', 'alpha', '🔤 Ordre alphabétique', state.sort === 'alpha')}
-    ${opt('data-sort', 'cat', '🗂️ Par rayon', state.sort === 'cat')}
-    <div class="filter-head">Afficher</div>
-    ${chips.map(([v, l]) => opt('data-cat', v, l === 'Tout' ? 'Tous les aliments' : l, state.cat === v)).join('')}`;
-  // Le bouton montre le filtre actif
-  const active = state.cat !== 'Tout';
-  const btn = document.querySelector('.filter-btn');
-  btn.classList.toggle('on', active);
-  $('#filter-label').textContent = active ? (chips.find(([v]) => v === state.cat)?.[1] || '') : '';
-}
-
-function toggleFilter(open) {
-  const menu = $('#chips');
-  if (!menu) return;
-  const show = open ?? menu.hidden;
-  menu.hidden = !show;
-  document.querySelector('.filter-btn')?.setAttribute('aria-expanded', String(show));
-}
 
 function renderContent() {
   const el = $('#content');
@@ -561,17 +505,8 @@ function viewStock() {
   }
   const q = state.q.trim().toLowerCase();
   let list = state.items.filter((it) => !q || [it.name, it.brand, it.barcode, it.category].some((v) => (v || '').toLowerCase().includes(q)));
-  if (state.cat === '__crit') list = list.filter((it) => missing(it) > 0);
-  else if (state.cat !== 'Tout') list = list.filter((it) => (it.category || 'Autre') === state.cat);
   if (!list.length) return empty('🔍', 'Aucun aliment ne correspond.');
-  if (state.sort === 'alpha') return tiles(list.sort(byName));
-
-  const groups = new Map();
-  for (const c of categoriesInUse()) groups.set(c, []);
-  for (const it of list) groups.get(it.category || 'Autre').push(it);
-  return [...groups].filter(([, items]) => items.length).map(([cat, items]) => `
-    <h3 class="group-title"><span>${CAT_EMOJI[cat] || '📦'} ${esc(cat)}</span><span>${items.length}</span></h3>
-    ${tiles(items.sort(byName))}`).join('');
+  return tiles(list.sort(byName));
 }
 
 function viewBuy() {
@@ -620,8 +555,7 @@ function viewExpiry() {
    Actions
    ========================================================= */
 async function onClick(e) {
-  const t = e.target.closest('[data-act],[data-view],[data-cat],[data-sort]');
-  if (!e.target.closest('.filter-wrap')) toggleFilter(false);
+  const t = e.target.closest('[data-act],[data-view]');
   if (!t || t.disabled) return;
   if (t.dataset.view) {
     state.view = t.dataset.view;
@@ -629,19 +563,11 @@ async function onClick(e) {
     window.scrollTo({ top: 0 });
     return renderView();
   }
-  if (t.dataset.cat !== undefined) { state.cat = t.dataset.cat; toggleFilter(false); return renderView(); }
-  if (t.dataset.sort) {
-    state.sort = t.dataset.sort;
-    localStorage.setItem('gm.sort', state.sort);
-    toggleFilter(false);
-    return renderView();
-  }
-  if (t.dataset.act === 'filter') return toggleFilter();
 
   const id = t.closest('[data-id]')?.dataset.id;
   const it = id ? state.items.find((x) => x.id === id) : null;
   switch (t.dataset.act) {
-    case 'add': return openItem(null, { category: CATEGORIES.includes(state.cat) ? state.cat : null });
+    case 'add': return openItem(null);
     case 'settings': return openSettings();
     case 'edit': closeDialog('#dlg-quick'); return openItem(it);
     case 'read-date': return readDate(async (d) => { await patch(it, { expires_on: d }); toast(`📅 ${it.name} : ${frDate(d)}`); refreshQuick(); });

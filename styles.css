@@ -76,27 +76,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
 main { max-width: 1100px; margin: 0 auto; padding: 16px 20px; }
 
 /* ---------- Barre d'outils ---------- */
-.toolbar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
 .search {
   flex: 1 1 260px; padding: 11px 14px; border-radius: 12px; border: 1px solid var(--line);
   background: var(--card); font-size: 16px;
 }
-.filter-wrap { position: relative; margin-left: auto; }
-.filter-btn { display: inline-flex; align-items: center; gap: 6px; padding: 10px 12px; white-space: nowrap; }
-.filter-btn.on { background: var(--text); color: var(--bg); border-color: var(--text); }
-.filter-btn span:empty { display: none; }
-.filter-menu {
-  position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; min-width: 260px; max-height: 70vh; overflow-y: auto;
-  background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 6px;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, .15);
-}
-.filter-head { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 700; padding: 10px 10px 4px; }
-.filter-opt {
-  display: block; width: 100%; text-align: left; border: 0; background: none; padding: 10px 12px; border-radius: 10px;
-  font-size: 15px; cursor: pointer; color: var(--text);
-}
-.filter-opt:hover { background: var(--bg); }
-.filter-opt.on { font-weight: 700; }
 
 /* ---------- Listes ---------- */
 .group-title {
