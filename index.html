@@ -27,13 +27,20 @@
       </header>
       <div class="sheet-body">
         <input type="hidden" name="id">
+        <div class="scan-cta">
+          <button type="button" class="btn primary" data-act="scan-new">
+            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M3 5v14M6 5v14M9 5v14M13 5v14M15 5v14M18 5v14M21 5v14" stroke="currentColor" stroke-width="1.6" fill="none"/><path d="M6 5v14M13 5v14M18 5v14" stroke="currentColor" stroke-width="2.6"/></svg>
+            Scanner code barre
+          </button>
+          <span class="hint">Avec la caméra, le nom, la marque, la photo et le rayon se remplissent tout seuls. Ou remplissez les champs ci-dessous.</span>
+        </div>
         <div class="photo-field">
           <div class="photo-preview" id="photo-preview"></div>
           <div class="photo-actions">
             <button type="button" class="btn" data-act="photo-cam">📷 Prendre une photo</button>
             <label class="btn">🖼️ Choisir<input type="file" accept="image/*" id="photo-input" hidden></label>
             <button type="button" class="btn ghost" data-act="photo-clear">Retirer</button>
-            <p class="hint">Prenez une photo du produit, ou scannez son code-barres pour récupérer la photo automatiquement.</p>
+            <p class="hint">Photo du produit (facultative : elle vient aussi du code-barres ou du lien Courses U).</p>
           </div>
           <input type="hidden" name="image_url">
         </div>
@@ -44,7 +51,7 @@
         <div class="row">
           <label class="grow">Catégorie / rayon<input name="category" list="cat-list" placeholder="Choisir ou saisir"></label>
           <label class="grow">Code-barres
-            <span class="with-btn"><input name="barcode" inputmode="numeric" placeholder="EAN"><button type="button" class="btn" data-act="scan-field" title="Scanner">📷</button></span>
+<input name="barcode" inputmode="numeric" placeholder="EAN">
           </label>
         </div>
         <datalist id="cat-list"></datalist>

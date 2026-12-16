@@ -389,7 +389,6 @@ function renderShell() {
     </label>
     <div class="actions">
       <a class="icon-btn" href="https://www.coursesu.com/" target="_blank" rel="noopener" aria-label="Ouvrir Courses U (vérifier la connexion)" title="Ouvrir Courses U">🛒</a>
-      <button class="icon-btn" data-act="scan" aria-label="Scanner un code-barres" title="Scanner">📷</button>
       <button class="icon-btn" data-act="settings" aria-label="Réglages" title="Réglages">⚙️</button>
       <button class="icon-btn primary" data-act="add" aria-label="Ajouter un aliment" title="Ajouter">+</button>
     </div>
@@ -643,7 +642,6 @@ async function onClick(e) {
   const it = id ? state.items.find((x) => x.id === id) : null;
   switch (t.dataset.act) {
     case 'add': return openItem(null, { category: CATEGORIES.includes(state.cat) ? state.cat : null });
-    case 'scan': return openScanner(onScanLookup);
     case 'settings': return openSettings();
     case 'edit': closeDialog('#dlg-quick'); return openItem(it);
     case 'read-date': return readDate(async (d) => { await patch(it, { expires_on: d }); toast(`📅 ${it.name} : ${frDate(d)}`); refreshQuick(); });
@@ -824,7 +822,7 @@ function bindDialogs() {
   f.addEventListener('click', (e) => {
     const t = e.target.closest('[data-act]');
     if (!t) return;
-    if (t.dataset.act === 'scan-field') openScanner((code) => { f.elements.barcode.value = code; });
+    if (t.dataset.act === 'scan-new') openScanner(fillFromBarcode);
     if (t.dataset.act === 'delete') deleteItem(f.elements.id.value);
     if (t.dataset.act === 'photo-clear') setPhoto('');
     if (t.dataset.act === 'photo-cam') openPhotoCam();
@@ -1110,13 +1108,21 @@ async function scanDone(code) {
   if (cb) cb(String(code).trim());
 }
 
-async function onScanLookup(code) {
-  const it = state.items.find((x) => x.barcode === code);
-  if (it) return openQuick(it.id);
+// « Scanner code barre » dans le formulaire : produit déjà connu → sa fiche rapide ;
+// sinon le formulaire se remplit (Open Food Facts) sans effacer ce qui a déjà été saisi
+async function fillFromBarcode(code) {
+  const f = $('#item-form');
+  const id = f.elements.id.value;
+  const known = state.items.find((x) => x.barcode === code && x.id !== id);
+  if (known && !id) { closeDialog('#dlg-item'); toast('Produit déjà enregistré'); return openQuick(known.id); }
+  if (known) return toast(`Ce code-barres est déjà celui de « ${known.name} »`);
+  f.elements.barcode.value = code;
   toast('Recherche du produit…');
   const info = await lookupProduct(code);
-  openItem(null, { barcode: code, ...(info || {}) });
-  toast(info ? 'Produit reconnu : vérifiez et enregistrez' : 'Produit inconnu : complétez la fiche');
+  if (!info) return toast('Produit inconnu : complétez la fiche');
+  for (const k of ['name', 'brand', 'category']) if (info[k] && !f.elements[k].value.trim()) f.elements[k].value = info[k];
+  if (info.image_url && !f.elements.image_url.value) setPhoto(info.image_url);
+  toast('Produit reconnu : vérifiez et enregistrez');
 }
 
 async function lookupProduct(code) {
