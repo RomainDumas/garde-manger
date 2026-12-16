@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "Garde-manger — fiches Courses U",
+  "description": "Complète automatiquement les fiches du Garde-manger dès qu'un lien Courses U y est saisi.",
+  "version": "1.0.0",
+  "icons": { "48": "icon-48.png", "128": "icon-128.png" },
+  "action": { "default_title": "Garde-manger", "default_popup": "options.html" },
+  "options_page": "options.html",
+  "background": { "service_worker": "background.js" },
+  "permissions": ["alarms", "storage", "scripting"],
+  "host_permissions": ["https://www.coursesu.com/*", "https://*.supabase.co/*"]
+}

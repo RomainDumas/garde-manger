@@ -97,3 +97,15 @@ Le jeton ne donne accès qu'à la liste de courses et au statut panier. Pour le 
 | `supabase/schema.sql` | Tables, sécurité (RLS) et fonctions pour Claude |
 | `scripts/panier.mjs` | Outil en ligne de commande utilisé par Claude pour la liste et le statut panier |
 | `CLAUDE.md` | Procédure suivie par Claude pour remplir le panier |
+
+## Extension Chrome (Mac) : fiches complétées en 30 secondes
+
+Le dossier `extension/` contient une extension Chrome qui, tant que Chrome est ouvert, vérifie toutes les 30 s
+s'il y a des fiches avec un lien Courses U à compléter, ouvre la fiche en arrière-plan, recopie les infos et referme l'onglet.
+Elle ne touche jamais au panier ; une page de vérification anti-robot est ignorée (nouvel essai une heure plus tard).
+
+1. Chrome → `chrome://extensions` → activer **Mode développeur** → **Charger l'extension non empaquetée** → choisir le dossier `extension`.
+2. Cliquer sur l'icône de l'extension, coller le jeton Claude (valeur `GM_AGENT_TOKEN` de `.env.local`), **Enregistrer**.
+3. Le journal de l'extension montre les fiches complétées. Après une mise à jour du dossier, cliquer sur ↻ dans `chrome://extensions`.
+
+`extension/extract-coursesu.js` est une copie de `scripts/extract-coursesu.js` : modifier les deux ensemble.

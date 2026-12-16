@@ -45,6 +45,9 @@ nom, marque, rayon, code-barres, unité, photo, prix et prix au litre/kilo. Ce q
    Les images Courses U (`static.coursesu.com`) s'affichent sans connexion, donc aussi sur l'iPad.
 4. Si la page affiche une vérification anti-robot (« Un instant… ») ou un produit introuvable, passer à la fiche suivante sans rien enregistrer.
 
+L'extension Chrome du dossier `extension/` fait la même chose toute seule toutes les 30 s quand elle est installée.
+`extension/extract-coursesu.js` doit rester identique à `scripts/extract-coursesu.js` (modifier les deux ensemble).
+
 ## Mode automatique (tâche planifiée)
 
 1. Exécuter `node scripts/panier.mjs a-faire` et `node scripts/panier.mjs a-completer`. Si le premier affiche `0` et le second `[]`, **s'arrêter immédiatement** sans ouvrir Chrome ni rien faire d'autre.
