@@ -4,19 +4,28 @@ import { DEFAULT_CONFIG } from './config.js';
    Constantes
    ========================================================= */
 const LEVELS = ['Vide', 'Bas', 'Moyen', 'Plein'];
+// Rayons de Courses U (Claude reprend le rayon de la fiche produit)
 const CATEGORIES = [
-  'Fruits & légumes', 'Frais', 'Viandes & poissons', 'Boulangerie', 'Épicerie salée',
-  'Épicerie sucrée', 'Boissons', 'Surgelés', 'Hygiène', 'Entretien', 'Bébé', 'Animaux', 'Autre',
+  'Fruits et Légumes', 'Viandes, poissons', 'Charcuterie, traiteur', 'Produits laitiers, oeufs et fromages',
+  'Surgelés', 'Epicerie salée', 'Epicerie sucrée', 'Pains, Viennoiseries et Pâtisseries', 'Boissons sans alcool',
+  'Bières, vins, alcools', 'Bio', 'Nutrition et régimes alimentaires', 'Univers bébé', 'Hygiène et beauté',
+  'Animalerie', 'Entretien et nettoyage', 'Maison et loisirs', 'Autre',
 ];
 const CAT_EMOJI = {
-  'Fruits & légumes': '🥕', 'Frais': '🧀', 'Viandes & poissons': '🥩', 'Boulangerie': '🥖',
-  'Épicerie salée': '🥫', 'Épicerie sucrée': '🍫', 'Boissons': '🧃', 'Surgelés': '🧊',
-  'Hygiène': '🧴', 'Entretien': '🧽', 'Bébé': '🍼', 'Animaux': '🐾', 'Autre': '📦',
+  'Fruits et Légumes': '🥕', 'Viandes, poissons': '🥩', 'Charcuterie, traiteur': '🍗',
+  'Produits laitiers, oeufs et fromages': '🧀', 'Surgelés': '🧊', 'Epicerie salée': '🥫', 'Epicerie sucrée': '🍫',
+  'Pains, Viennoiseries et Pâtisseries': '🥖', 'Boissons sans alcool': '🧃', 'Bières, vins, alcools': '🍷', 'Bio': '🌱',
+  'Nutrition et régimes alimentaires': '🥗', 'Univers bébé': '🍼', 'Hygiène et beauté': '🧴', 'Animalerie': '🐾',
+  'Entretien et nettoyage': '🧽', 'Maison et loisirs': '🏠', 'Autre': '📦',
+  // anciens noms de rayons
+  'Fruits & légumes': '🥕', 'Frais': '🧀', 'Viandes & poissons': '🥩', 'Boulangerie': '🥖', 'Épicerie salée': '🥫',
+  'Épicerie sucrée': '🍫', 'Boissons': '🧃', 'Hygiène': '🧴', 'Entretien': '🧽', 'Bébé': '🍼', 'Animaux': '🐾',
 };
 const FIELDS = [
   'name', 'brand', 'category', 'barcode', 'image_url', 'mode', 'qty', 'unit', 'threshold', 'target',
   'level', 'critical_level', 'order_qty', 'expires_on', 'u_url', 'u_product_name',
   'cart_status', 'cart_qty', 'cart_added_at', 'cart_note', 'notes', 'auto_reorder',
+  'u_price', 'u_unit_price', 'enriched_url',
 ];
 const FORM_FIELDS = [
   'name', 'brand', 'category', 'barcode', 'image_url', 'mode', 'qty', 'unit', 'threshold', 'target',
@@ -26,7 +35,7 @@ const NUMERIC = new Set(['qty', 'threshold', 'target', 'level', 'critical_level'
 const DEFAULTS = {
   brand: null, category: null, barcode: null, image_url: null, mode: 'qty', qty: 0, unit: null,
   threshold: 0, target: null, level: 3, critical_level: 1, order_qty: 1, expires_on: null,
-  u_url: null, u_product_name: null, cart_status: 'none', cart_qty: null, cart_added_at: null, cart_note: null, notes: null, auto_reorder: true,
+  u_url: null, u_product_name: null, cart_status: 'none', cart_qty: null, cart_added_at: null, cart_note: null, notes: null, auto_reorder: true, u_price: null, u_unit_price: null, enriched_url: null,
 };
 const SCANNER_LIB = 'https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js';
 const SUPABASE_LIB = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
@@ -89,6 +98,9 @@ const isAuto = (it) => it.auto_reorder !== false;
 const missing = (it) => (isCritical(it) && isAuto(it) ? Math.max(toOrder(it) - cartQty(it), 0) : 0);
 // Produit occasionnel (sans rachat automatique) dont le stock est bas
 const lowStock = (it) => !isAuto(it) && isCritical(it) && !inCart(it);
+// Lien Courses U saisi mais infos pas encore recopiées par Claude
+const pendingInfo = (it) => !!it.u_url && it.u_url !== it.enriched_url;
+const euro = (n) => num(n).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' });
 
 function relTime(ts) {
   if (!ts) return '';
@@ -214,18 +226,22 @@ class SupaStore {
 
 function demoItems() {
   return [
-    { name: 'Thon au naturel', brand: 'Petit Navire', category: 'Épicerie salée', qty: 1, unit: 'boîtes', threshold: 1, target: 4, cart_status: 'in_cart', cart_qty: 1, cart_added_at: new Date(Date.now() - 86400000).toISOString() },
-    { name: 'Spaghetti', brand: 'Panzani', category: 'Épicerie salée', qty: 3, unit: 'paquets', threshold: 1, target: 4 },
-    { name: 'Riz basmati', category: 'Épicerie salée', mode: 'level', level: 1, critical_level: 1, order_qty: 1 },
-    { name: "Huile d'olive", category: 'Épicerie salée', mode: 'level', level: 2, critical_level: 1, order_qty: 1 },
-    { name: 'Lait demi-écrémé', brand: 'U', category: 'Frais', qty: 2, unit: 'L', threshold: 2, target: 6, expires_on: isoDate(5) },
-    { name: 'Yaourts nature', brand: 'U', category: 'Frais', qty: 4, unit: 'pots', threshold: 2, target: 8, expires_on: isoDate(2) },
-    { name: 'Beurre doux', category: 'Frais', qty: 1, unit: 'plaquette', threshold: 0, target: 2, expires_on: isoDate(-1) },
-    { name: 'Café moulu', brand: 'Carte Noire', category: 'Épicerie sucrée', mode: 'level', level: 0, critical_level: 1, order_qty: 2, cart_status: 'in_cart', cart_qty: 2, cart_added_at: new Date().toISOString() },
+    { name: 'Thon au naturel', brand: 'Petit Navire', category: 'Epicerie salée', qty: 1, unit: 'boîtes', threshold: 1, target: 4, cart_status: 'in_cart', cart_qty: 1, cart_added_at: new Date(Date.now() - 86400000).toISOString() },
+    { name: 'Spaghetti', brand: 'Panzani', category: 'Epicerie salée', qty: 3, unit: 'paquets', threshold: 1, target: 4 },
+    { name: 'Riz basmati', category: 'Epicerie salée', mode: 'level', level: 1, critical_level: 1, order_qty: 1 },
+    { name: "Huile d'olive", category: 'Epicerie salée', mode: 'level', level: 2, critical_level: 1, order_qty: 1 },
+    { name: 'Lait demi-écrémé', brand: 'U', category: 'Produits laitiers, oeufs et fromages', qty: 2, unit: 'L', threshold: 2, target: 6, expires_on: isoDate(5) },
+    { name: 'Yaourts nature', brand: 'U', category: 'Produits laitiers, oeufs et fromages', qty: 4, unit: 'pots', threshold: 2, target: 8, expires_on: isoDate(2) },
+    { name: 'Beurre doux', category: 'Produits laitiers, oeufs et fromages', qty: 1, unit: 'plaquette', threshold: 0, target: 2, expires_on: isoDate(-1) },
+    { name: 'Café moulu', brand: 'Carte Noire', category: 'Epicerie sucrée', mode: 'level', level: 0, critical_level: 1, order_qty: 2, cart_status: 'in_cart', cart_qty: 2, cart_added_at: new Date().toISOString() },
     { name: 'Petits pois', category: 'Surgelés', qty: 2, unit: 'sachets', threshold: 1, target: 3 },
-    { name: 'Curry en poudre', category: 'Épicerie salée', mode: 'level', level: 1, critical_level: 1, order_qty: 1, auto_reorder: false },
-    { name: 'Liquide vaisselle', category: 'Entretien', mode: 'level', level: 3, critical_level: 1, order_qty: 1 },
-    { name: 'Papier toilette', category: 'Hygiène', qty: 4, unit: 'rouleaux', threshold: 4, target: 12 },
+    { name: "Boisson végétale lait d'amande grillée", brand: 'ALPRO', category: 'Produits laitiers, oeufs et fromages', qty: 1, unit: 'brique', threshold: 1, target: 3,
+      u_url: 'https://www.coursesu.com/p/boisson-vegetale-lait-damande-grillee-alpro--brique-1l/6153828.html', enriched_url: 'https://www.coursesu.com/p/boisson-vegetale-lait-damande-grillee-alpro--brique-1l/6153828.html',
+      u_price: 2.28, u_unit_price: '2,28 €/l', image_url: 'https://static.coursesu.com/dw/image/v2/BBQX_PRD/on/demandware.static/-/Sites-digitalu-master-catalog/default/dw9202c486/5411188110835_H1N1_6153828_S10.png?sw=300&sh=300' },
+    { name: '', category: null, qty: 0, threshold: 0, u_url: 'https://www.coursesu.com/p/exemple/123456.html' },
+    { name: 'Curry en poudre', category: 'Epicerie salée', mode: 'level', level: 1, critical_level: 1, order_qty: 1, auto_reorder: false },
+    { name: 'Liquide vaisselle', category: 'Entretien et nettoyage', mode: 'level', level: 3, critical_level: 1, order_qty: 1 },
+    { name: 'Papier toilette', category: 'Hygiène et beauté', qty: 4, unit: 'rouleaux', threshold: 4, target: 12 },
   ].map((x) => normalize({ ...x, id: crypto.randomUUID() }));
 }
 
@@ -437,7 +453,8 @@ function flags(it) {
   else if (inCart(it)) f.push(`<span class="flag cart">🛒 Au panier ×${fmt(cartQty(it))}</span>`);
   else if (miss > 0) f.push(`<span class="flag auto">⏳ Ajout auto ×${fmt(miss)}</span>`);
   else if (lowStock(it)) f.push('<span class="flag low">Stock bas</span>');
-  if (it.cart_status === 'not_found') f.push('<span class="flag warn">Introuvable sur U</span>');
+  if (it.cart_status === 'not_found') f.push(`<span class="flag warn">${esc(it.cart_note || 'Introuvable sur U')}</span>`);
+  if (pendingInfo(it)) f.push('<span class="flag low">⏳ Infos U à venir</span>');
   const d = daysLeft(it);
   if (d !== null && d < 0) f.push(`<span class="flag expired">Périmé</span>`);
   else if (d !== null && d <= num(state.cfg.alertDays, 3)) f.push(`<span class="flag exp">⏳ ${d === 0 ? 'Aujourd’hui' : d + ' j'}</span>`);
@@ -475,7 +492,8 @@ function tile(it, foot) {
     <button class="tile-more" data-act="edit" aria-label="Modifier ${esc(it.name)}">⋯</button>
     <div class="tile-flags">${flags(it)}</div>
     <div class="tile-img">${pic(it)}</div>
-    <div class="tile-name">${esc(it.name)}${it.brand ? `<small>${esc(it.brand)}</small>` : ''}</div>
+    <div class="tile-name">${it.name ? esc(it.name) : '<i class="muted">Infos en attente…</i>'}</div>
+    <div class="tile-meta">${esc([it.brand, it.u_price ? euro(it.u_price) : null].filter(Boolean).join(' · '))}</div>
     <div class="tile-foot">${foot ?? stepper(it)}</div>
   </article>`;
 }
@@ -520,7 +538,10 @@ function viewBuy() {
 
   let html = help;
   if (toBuy.length) {
-    html += `<h3 class="group-title"><span>À commander</span><span>${toBuy.length}</span></h3>${tiles(toBuy, buyFoot)}`;
+    const priced = toBuy.filter((it) => it.u_price);
+    const total = priced.reduce((t, it) => t + missing(it) * num(it.u_price), 0);
+    const est = priced.length ? ` · ≈ ${euro(total)}${priced.length < toBuy.length ? ` (${priced.length} prix ${priced.length > 1 ? 'connus' : 'connu'} sur ${toBuy.length})` : ''}` : '';
+    html += `<h3 class="group-title"><span>À commander${est}</span><span>${toBuy.length}</span></h3>${tiles(toBuy, buyFoot)}`;
   }
   if (done.length) {
     html += `<h3 class="group-title"><span>Déjà dans le panier Courses U</span>
@@ -855,7 +876,8 @@ async function saveItemForm(e) {
   // Un produit « introuvable » dont on a corrigé le lien redevient à traiter
   if (f.dataset.status === 'not_found' && (obj.u_url || '') !== f.dataset.uurl) { obj.cart_status = 'none'; obj.cart_note = null; }
   obj.qty ??= 0; obj.threshold ??= 0; obj.order_qty ??= 1; obj.level ??= 3; obj.critical_level ??= 1;
-  if (!obj.name) return toast('Le nom est obligatoire');
+  if (!obj.name && !obj.u_url) return toast('Indiquez un nom ou un lien Courses U');
+  obj.name ??= '';
   const id = fd.get('id');
   try {
     if (id) await state.store.update(id, obj);
@@ -952,15 +974,16 @@ async function lookupProduct(code) {
 function guessCategory(tags) {
   const has = (...keys) => keys.some((k) => tags.some((t) => t.includes(k)));
   if (has('frozen')) return 'Surgelés';
-  if (has('beverages', 'drinks', 'waters')) return 'Boissons';
-  if (has('baby')) return 'Bébé';
-  if (has('pet-food')) return 'Animaux';
-  if (has('dairies', 'cheeses', 'yogurts', 'eggs')) return 'Frais';
-  if (has('meats', 'fishes', 'seafood')) return 'Viandes & poissons';
-  if (has('fresh-fruits', 'fresh-vegetables')) return 'Fruits & légumes';
-  if (has('breads')) return 'Boulangerie';
-  if (has('sweet', 'chocolate', 'biscuits', 'confectioner', 'breakfast', 'jams', 'sugars', 'coffees', 'teas')) return 'Épicerie sucrée';
-  if (tags.length) return 'Épicerie salée';
+  if (has('alcoholic', 'wines', 'beers')) return 'Bières, vins, alcools';
+  if (has('beverages', 'drinks', 'waters')) return 'Boissons sans alcool';
+  if (has('baby')) return 'Univers bébé';
+  if (has('pet-food')) return 'Animalerie';
+  if (has('dairies', 'cheeses', 'yogurts', 'eggs', 'milks')) return 'Produits laitiers, oeufs et fromages';
+  if (has('meats', 'fishes', 'seafood')) return 'Viandes, poissons';
+  if (has('fresh-fruits', 'fresh-vegetables')) return 'Fruits et Légumes';
+  if (has('breads', 'viennoiseries', 'pastries')) return 'Pains, Viennoiseries et Pâtisseries';
+  if (has('sweet', 'chocolate', 'biscuits', 'confectioner', 'breakfast', 'jams', 'sugars', 'coffees', 'teas')) return 'Epicerie sucrée';
+  if (tags.length) return 'Epicerie salée';
   return null;
 }
 

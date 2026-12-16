@@ -27,28 +27,30 @@ Seuls les aliments en **rachat automatique** (`auto_reorder`) sont dans la liste
 5. Ne **jamais** valider la commande, choisir un créneau ni payer : c'est à l'utilisateur de le faire.
 6. Terminer par un récapitulatif : produits ajoutés (quantité, prix si visible), produits introuvables, total du panier affiché.
 
-## Photos des produits Courses U
+## Compléter les fiches depuis Courses U (« complète les fiches »)
 
-Les tuiles de l'appli affichent la photo Courses U du produit, chargée directement depuis `https://static.coursesu.com`
-(ces images s'affichent sans connexion ni cookies, donc sur l'iPad aussi).
+Dès qu'un aliment a un lien Courses U (`u_url`, saisi dans l'appli ou mémorisé par `ajoute`), Claude recopie les infos de la fiche produit :
+nom, marque, rayon, code-barres, unité, photo, prix et prix au litre/kilo. Ce que l'utilisateur a déjà saisi n'est jamais remplacé
+(sauf le prix, toujours mis à jour) ; une photo prise dans l'appli est gardée.
 
-- Liste des aliments à traiter : `node scripts/panier.mjs photos`. À faire aussi pour tout aliment dont on vient d'ouvrir la fiche produit pendant le remplissage du panier.
-- Sur la fiche produit (`u_url`), lire le **chemin** de l'image principale, celle dont l'adresse contient `_H1N1_<id produit U>_`
-  (l'id produit U est le nombre à la fin de `u_url`, ex. `…/6153828.html`) :
-  ```js
-  // remplacer 6153828 par l'id produit U lu dans u_url (la barre d'adresse peut changer pendant le chargement)
-  new URL([...document.images].find((i) => i.src.includes('_H1N1_6153828_')).src).pathname
-  ```
-- Enregistrer : `node scripts/panier.mjs photo <id aliment> "<chemin /dw/image/v2/…png>"`.
-  Le code-barres est lu dans le nom du fichier (`5411188110835_H1N1_6153828_S10.png`) et ajouté à la fiche s'il manque.
-  Une photo prise par l'utilisateur dans l'appli n'est jamais remplacée.
+1. Liste des fiches à compléter : `node scripts/panier.mjs a-completer`. À faire aussi après chaque `ajoute` qui a mémorisé un nouveau lien.
+2. Pour chaque fiche : ouvrir `u_url` dans Chrome, attendre le chargement, puis exécuter avec javascript_tool le contenu du fichier
+   `scripts/extract-coursesu.js` (lire le fichier et coller son contenu tel quel).
+3. Enregistrer le résultat (objet JSON renvoyé, sans le modifier) :
+   ```bash
+   node scripts/panier.mjs complete <id> <<'JSON'
+   { …objet renvoyé… }
+   JSON
+   ```
+   Les images Courses U (`static.coursesu.com`) s'affichent sans connexion, donc aussi sur l'iPad.
+4. Si la page affiche une vérification anti-robot (« Un instant… ») ou un produit introuvable, passer à la fiche suivante sans rien enregistrer.
 
 ## Mode automatique (tâche planifiée)
 
-1. Exécuter `node scripts/panier.mjs a-faire` et `node scripts/panier.mjs photos`. Si le premier affiche `0` et le second `[]`, **s'arrêter immédiatement** sans ouvrir Chrome ni rien faire d'autre.
+1. Exécuter `node scripts/panier.mjs a-faire` et `node scripts/panier.mjs a-completer`. Si le premier affiche `0` et le second `[]`, **s'arrêter immédiatement** sans ouvrir Chrome ni rien faire d'autre.
 2. Sinon, suivre la procédure ci-dessus, avec ces différences (personne n'est là pour répondre) :
    - en cas de doute entre plusieurs produits, ne pas choisir : `introuvable <id> "Choix du produit à confirmer"` (l'utilisateur ajoutera le lien Courses U dans la fiche) ;
    - si Courses U demande une connexion, un code reçu par email ou une vérification anti-robot, s'arrêter sans rien marquer : la prochaine vérification réessaiera ;
    - ignorer les lignes `not_found` (elles attendent une correction de l'utilisateur).
-3. Récupérer les photos manquantes (section « Photos des produits Courses U »).
+3. Compléter les fiches (section « Compléter les fiches depuis Courses U »).
 4. Fermer les onglets ouverts et terminer par un récapitulatif court.

@@ -5,6 +5,8 @@
 //   node scripts/panier.mjs liste                         → JSON des aliments à commander / déjà au panier
 //   node scripts/panier.mjs ajoute <id> [qty] [url] [nom] → marque « Au panier » avec la quantité TOTALE au panier (et mémorise le produit U)
 //   node scripts/panier.mjs a-faire                       → nombre d'aliments à ajouter automatiquement (0 = rien à faire)
+//   node scripts/panier.mjs a-completer                   → fiches dont le lien Courses U n'a pas encore été exploité
+//   node scripts/panier.mjs complete <id> < infos.json      → recopie les infos lues par scripts/extract-coursesu.js (JSON sur l'entrée standard)
 //   node scripts/panier.mjs photos                        → aliments avec lien Courses U mais sans photo Courses U
 //   node scripts/panier.mjs photo <id> <chemin ou url de l'image> [ean] → enregistre la photo Courses U (et le code-barres s'il manque)
 //   node scripts/panier.mjs introuvable <id> [note]       → marque « Introuvable sur U »
@@ -74,6 +76,21 @@ switch (cmd) {
     console.log(todo.length);
     break;
   }
+  case 'a-completer': {
+    console.log(JSON.stringify(await rpc('get_enrich_todo', {}), null, 2));
+    break;
+  }
+  case 'complete': {
+    let raw = rest.join(' ');
+    if (!raw) { for await (const chunk of process.stdin) raw += chunk; }
+    let info;
+    try { info = JSON.parse(raw); } catch { console.error('JSON invalide (attendu : la sortie de scripts/extract-coursesu.js)'); process.exit(2); }
+    if (!id) { console.error('Usage : complete <id> < infos.json'); process.exit(2); }
+    const ok = await rpc('set_item_info', { p_id: id, p_info: info });
+    console.log(ok ? `OK : fiche ${id} complétée` : `Aucun aliment trouvé pour ${id}`);
+    if (!ok) process.exit(1);
+    break;
+  }
   case 'photos': {
     console.log(JSON.stringify(await rpc('get_photo_todo', {}), null, 2));
     break;
@@ -105,6 +122,6 @@ switch (cmd) {
     await setStatus('none');
     break;
   default:
-    console.log('Usage : node scripts/panier.mjs liste | a-faire | photos | photo <id> <chemin image> [ean] | ajoute <id> [qty] [url] [nom] | introuvable <id> [note] | annule <id>');
+    console.log('Usage : node scripts/panier.mjs liste | a-faire | a-completer | complete <id> < json | photos | photo <id> <chemin image> [ean] | ajoute <id> [qty] [url] [nom] | introuvable <id> [note] | annule <id>');
     process.exit(cmd ? 2 : 0);
 }

@@ -30,6 +30,10 @@ create table if not exists public.items (
   -- Courses U
   u_url           text,
   u_product_name  text,
+  u_price         numeric,                      -- prix Courses U relevé par Claude
+  u_unit_price    text,                         -- ex. « 2,28 €/l »
+  enriched_url    text,                         -- lien Courses U dont les infos ont été recopiées
+  enriched_at     timestamptz,
   cart_status     text not null default 'none' check (cart_status in ('none','in_cart','not_found')),
   cart_qty        numeric,                      -- quantité déjà dans le panier Courses U
   cart_added_at   timestamptz,                  -- date du dernier ajout au panier
@@ -42,6 +46,10 @@ create table if not exists public.items (
 -- Mise à niveau des bases créées avec une version précédente
 alter table public.items add column if not exists cart_added_at timestamptz;
 alter table public.items add column if not exists auto_reorder boolean not null default true;
+alter table public.items add column if not exists u_price numeric;
+alter table public.items add column if not exists u_unit_price text;
+alter table public.items add column if not exists enriched_url text;
+alter table public.items add column if not exists enriched_at timestamptz;
 
 create index if not exists items_owner_idx on public.items(owner);
 create index if not exists items_barcode_idx on public.items(barcode);
@@ -179,6 +187,55 @@ revoke all on function public.get_photo_todo(text) from public;
 revoke all on function public.set_item_image(text, uuid, text, text) from public;
 grant execute on function public.get_photo_todo(text) to anon, authenticated;
 grant execute on function public.set_item_image(text, uuid, text, text) to anon, authenticated;
+
+-- Fiches à compléter depuis Courses U : lien renseigné mais infos pas encore recopiées
+create or replace function public.get_enrich_todo(p_token text)
+returns table (id uuid, name text, u_url text)
+language sql security definer set search_path = public as $$
+  select i.id, i.name, i.u_url
+  from public.items i
+  join public.agent_tokens t on t.owner = i.owner and t.token = p_token
+  where i.u_url is not null and i.u_url is distinct from i.enriched_url
+  order by i.name
+$$;
+
+-- Recopie les infos d'une fiche Courses U. Ne remplace jamais ce que l'utilisateur a saisi
+-- (nom, marque, rayon, code-barres, unité, photo prise dans l'appli) ; le prix est toujours mis à jour.
+create or replace function public.set_item_info(p_token text, p_id uuid, p_info jsonb)
+returns boolean
+language plpgsql security definer set search_path = public as $$
+declare
+  v_owner uuid;
+  v_img   text := p_info->>'image_path';
+begin
+  select owner into v_owner from public.agent_tokens where token = p_token;
+  if v_owner is null then
+    raise exception 'jeton invalide';
+  end if;
+  if v_img is not null and (v_img not like '/dw/image/%' or v_img like '%..%' or length(v_img) > 500) then
+    v_img := null;
+  end if;
+  update public.items set
+    name           = case when coalesce(trim(name), '') = '' then coalesce(nullif(p_info->>'name', ''), name) else name end,
+    brand          = coalesce(brand, nullif(p_info->>'brand', '')),
+    category       = coalesce(category, nullif(p_info->>'category', '')),
+    barcode        = coalesce(barcode, nullif(p_info->>'barcode', '')),
+    unit           = coalesce(unit, nullif(p_info->>'unit', '')),
+    image_url      = case when v_img is not null and (image_url is null or image_url not like 'data:%')
+                          then 'https://static.coursesu.com' || v_img || '?sw=300&sh=300' else image_url end,
+    u_product_name = coalesce(nullif(p_info->>'u_product_name', ''), u_product_name),
+    u_price        = coalesce((p_info->>'u_price')::numeric, u_price),
+    u_unit_price   = coalesce(nullif(p_info->>'u_unit_price', ''), u_unit_price),
+    enriched_url   = u_url,
+    enriched_at    = now()
+  where id = p_id and owner = v_owner;
+  return found;
+end $$;
+
+revoke all on function public.get_enrich_todo(text) from public;
+revoke all on function public.set_item_info(text, uuid, jsonb) from public;
+grant execute on function public.get_enrich_todo(text) to anon, authenticated;
+grant execute on function public.set_item_info(text, uuid, jsonb) to anon, authenticated;
 
 revoke all on function public.get_shopping_list(text) from public;
 revoke all on function public.set_cart_status(text, uuid, text, numeric, text, text, text) from public;
