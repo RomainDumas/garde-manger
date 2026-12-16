@@ -118,7 +118,10 @@ Toutes les 30 s, elle :
 - met au panier Courses U les aliments en rachat automatique devenus critiques **qui ont un lien Courses U**
   (elle clique « Ajouter à mon panier » puis « + » sur la fiche produit, jusqu'à la quantité à commander) ;
 - ne valide jamais la commande. Si Courses U demande une connexion ou une vérification anti-robot, un bandeau rouge
-  s'affiche : touchez-le, faites l'action dans Courses U, puis « Fermer ».
+  s'affiche : touchez-le, connectez-vous ou passez la vérification ; le panneau se referme tout seul une fois connecté
+  avec le magasin choisi.
+- « Ajouter sur U » sur une tuile ouvre Courses U dans l'appli : dès que la quantité augmente dans le panier, la tuile est marquée
+  et le panneau se referme tout seul (sinon, à la fermeture, l'appli demande combien ont été ajoutés).
 
 Les scripts lus sur les pages Courses U (`scripts/extract-coursesu.js`, `scripts/panier-coursesu.js`) sont téléchargés depuis
 GitHub Pages : une correction de ces scripts ne demande pas de réinstaller l'appli.

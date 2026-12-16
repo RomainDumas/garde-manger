@@ -55,7 +55,7 @@ class Automation {
     private volatile boolean busy, pausedForUser, needUser, stopped;
     private volatile String state = "Démarrage…";
     private volatile long lastRun;
-    private String extractor, cartScript;
+    private volatile String extractor, cartScript, stateScript;
     private long scriptsAt;
     private Job current;
     private boolean workerUsed;
@@ -74,6 +74,7 @@ class Automation {
         this.prefs = act.getSharedPreferences("gm", Context.MODE_PRIVATE);
         extractor = prefs.getString("extractor", null);
         cartScript = prefs.getString("cartScript", null);
+        stateScript = prefs.getString("stateScript", null);
     }
 
     private final Runnable tick = new Runnable() {
@@ -86,7 +87,12 @@ class Automation {
         }
     };
 
-    void start() { ui.postDelayed(tick, 4000); }
+    void start() {
+        io.execute(() -> { try { loadScripts(); } catch (IOException ignored) { } });
+        ui.postDelayed(tick, 4000);
+    }
+
+    String stateScript() { return stateScript; }
 
     void stop() {
         stopped = true;
@@ -372,17 +378,19 @@ class Automation {
     /* ---------------- Réseau ---------------- */
 
     private void loadScripts() throws IOException {
-        if (extractor != null && cartScript != null && System.currentTimeMillis() - scriptsAt < SCRIPTS_TTL) return;
+        if (extractor != null && cartScript != null && stateScript != null && System.currentTimeMillis() - scriptsAt < SCRIPTS_TTL) return;
         try {
             String e = get(SCRIPTS + "extract-coursesu.js?v=" + System.currentTimeMillis());
             String c = get(SCRIPTS + "panier-coursesu.js?v=" + System.currentTimeMillis());
-            if (!e.contains("u_product_name") || !c.contains("__gmResult")) throw new IOException("scripts inattendus");
+            String st = get(SCRIPTS + "etat-coursesu.js?v=" + System.currentTimeMillis());
+            if (!e.contains("u_product_name") || !c.contains("__gmResult") || !st.contains("canAdd")) throw new IOException("scripts inattendus");
             extractor = e;
             cartScript = c;
+            stateScript = st;
             scriptsAt = System.currentTimeMillis();
-            prefs.edit().putString("extractor", e).putString("cartScript", c).apply();
+            prefs.edit().putString("extractor", e).putString("cartScript", c).putString("stateScript", st).apply();
         } catch (IOException e) {
-            if (extractor == null || cartScript == null) throw e; // sinon : on garde la dernière version
+            if (extractor == null || cartScript == null || stateScript == null) throw e; // sinon : on garde la dernière version
         }
     }
 

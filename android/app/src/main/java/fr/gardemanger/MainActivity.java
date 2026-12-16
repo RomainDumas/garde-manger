@@ -28,6 +28,10 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Map;
+
+import org.json.JSONObject;
 
 /**
  * Garde-manger pour tablette Android fixée au mur.
@@ -49,6 +53,14 @@ public class MainActivity extends Activity {
     private ValueCallback<Uri[]> fileCallback;
     private PermissionRequest pendingPermission;
     boolean workerShown = false;
+    // Panneau Courses U : « manual » (ouvert pour naviguer), « add » (ajout depuis une tuile), « login » (connexion demandée)
+    private String panelMode = "manual", panelItem;
+    private volatile String pendingAddItem;
+    private volatile long pendingAddAt;
+    private final Map<String, Integer> baseQty = new HashMap<>();
+    private boolean addDetected;
+    private long stateReadyAt;
+    private final android.os.Handler ui = new android.os.Handler(android.os.Looper.getMainLooper());
 
     @Override
     protected void onCreate(Bundle state) {
@@ -93,7 +105,7 @@ public class MainActivity extends Activity {
         alertBar.setPadding(dp(16), dp(14), dp(16), dp(14));
         alertBar.setGravity(Gravity.CENTER);
         alertBar.setVisibility(View.GONE);
-        alertBar.setOnClickListener(v -> showWorker(null));
+        alertBar.setOnClickListener(v -> showWorker(null, "login", null));
 
         root.addView(workerPanel, new FrameLayout.LayoutParams(-1, -1));
         root.addView(appView, new FrameLayout.LayoutParams(-1, -1));
@@ -141,7 +153,12 @@ public class MainActivity extends Activity {
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                 Uri u = r.getUrl();
                 if (isHost(u, APP_HOST)) return false;
-                if (isHost(u, "coursesu.com")) { showWorker(u.toString()); return true; }
+                if (isHost(u, "coursesu.com")) {
+                    boolean add = pendingAddItem != null && System.currentTimeMillis() - pendingAddAt < 5000;
+                    showWorker(u.toString(), add ? "add" : "manual", add ? pendingAddItem : null);
+                    pendingAddItem = null;
+                    return true;
+                }
                 try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (ActivityNotFoundException ignored) { }
                 return true;
             }
@@ -192,13 +209,23 @@ public class MainActivity extends Activity {
             }
 
             @Override
-            public void onPageFinished(WebView v, String url) { auto.onWorkerPageFinished(url); }
+            public void onPageFinished(WebView v, String url) {
+                stateReadyAt = System.currentTimeMillis() + 2500; // laisser le panier et les boutons s'afficher
+                auto.onWorkerPageFinished(url);
+            }
         });
         workerView.setWebChromeClient(new WebChromeClient());
     }
 
-    void showWorker(String url) {
+    void showWorker(String url, String mode, String itemId) {
         workerShown = true;
+        panelMode = mode;
+        panelItem = itemId;
+        baseQty.clear();
+        addDetected = false;
+        stateReadyAt = System.currentTimeMillis() + 3000;
+        ui.removeCallbacks(watch);
+        if (!"manual".equals(mode)) ui.postDelayed(watch, 1500);
         auto.pauseForUser();
         if (url != null) workerView.loadUrl(url);
         else if (workerView.getUrl() == null || "about:blank".equals(workerView.getUrl())) workerView.loadUrl("https://www.coursesu.com/");
@@ -209,13 +236,64 @@ public class MainActivity extends Activity {
     }
 
     void hideWorker() {
+        if (!workerShown) return;
         workerShown = false;
+        ui.removeCallbacks(watch);
+        if ("add".equals(panelMode) && panelItem != null) {
+            appView.evaluateJavascript("window.gmAndroidClosed && gmAndroidClosed(" + JSONObject.quote(panelItem) + "," + addDetected + ")", null);
+        }
+        panelMode = "manual";
+        panelItem = null;
         appView.bringToFront();
         alertBar.bringToFront();
         root.requestLayout();
         root.invalidate();
         appView.evaluateJavascript("window.dispatchEvent(new Event('focus'))", null);
         auto.resumeFromUser();
+    }
+
+    /** Surveille le panneau : ajout fait (mode « add ») ou connexion réussie (mode « login ») → on referme. */
+    private final Runnable watch = new Runnable() {
+        @Override
+        public void run() {
+            if (!workerShown || "manual".equals(panelMode)) return;
+            ui.postDelayed(this, 1500);
+            String script = auto.stateScript();
+            if (script == null || System.currentTimeMillis() < stateReadyAt) return;
+            workerView.evaluateJavascript(script, v -> {
+                try {
+                    Object o = new org.json.JSONTokener(v == null ? "null" : v).nextValue();
+                    if (o instanceof JSONObject) onPanelState((JSONObject) o);
+                } catch (Exception ignored) { }
+            });
+        }
+    };
+
+    private void onPanelState(JSONObject st) {
+        if (!workerShown) return;
+        if ("login".equals(panelMode)) {
+            if (!st.optBoolean("challenge") && st.optBoolean("store") && st.optBoolean("logged")) {
+                toastInApp("Courses U : connecté, l’ajout automatique reprend");
+                ui.postDelayed(this::hideWorker, 1200);
+                panelMode = "manual";
+            }
+        } else if ("add".equals(panelMode) && !addDetected) {
+            String uid = st.isNull("product") ? null : st.optString("product");
+            if (uid == null || st.isNull("qty") || !st.optBoolean("canAdd")) return;
+            int q = st.optInt("qty", 0);
+            Integer base = baseQty.get(uid);
+            if (base == null) { baseQty.put(uid, q); return; }
+            if (q > base) {
+                addDetected = true;
+                appView.evaluateJavascript("window.gmAndroidAdded && gmAndroidAdded(" + JSONObject.quote(panelItem) + "," + q + ","
+                        + JSONObject.quote(st.optString("url")) + "," + JSONObject.quote(st.optString("name")) + ")", null);
+                ui.postDelayed(this::hideWorker, 1500);
+            }
+        }
+    }
+
+    private void toastInApp(String msg) {
+        appView.evaluateJavascript("window.gmToast && gmToast(" + JSONObject.quote(msg) + ")", null);
     }
 
     void showAlert(String text) {
@@ -293,6 +371,13 @@ public class MainActivity extends Activity {
         public void runNow() { if (trusted()) auto.runNow(); }
 
         @JavascriptInterface
-        public void openCoursesU() { if (trusted()) runOnUiThread(() -> showWorker("https://www.coursesu.com/")); }
+        public void openCoursesU() { if (trusted()) runOnUiThread(() -> showWorker("https://www.coursesu.com/", "manual", null)); }
+
+        @JavascriptInterface
+        public void prepareAdd(String itemId) {
+            if (!trusted()) return;
+            pendingAddItem = itemId;
+            pendingAddAt = System.currentTimeMillis();
+        }
     }
 }
