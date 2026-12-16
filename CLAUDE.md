@@ -29,21 +29,18 @@ Seuls les aliments en **rachat automatique** (`auto_reorder`) sont dans la liste
 
 ## Photos des produits Courses U
 
-Les tuiles de l'appli affichent la photo Courses U du produit. Elle se récupère depuis la fiche produit, dans Chrome
-(l'iPad ne peut pas charger les images de Courses U lui-même : elles sont protégées par Cloudflare).
+Les tuiles de l'appli affichent la photo Courses U du produit, chargée directement depuis `https://static.coursesu.com`
+(ces images s'affichent sans connexion ni cookies, donc sur l'iPad aussi).
 
 - Liste des aliments à traiter : `node scripts/panier.mjs photos`. À faire aussi pour tout aliment dont on vient d'ouvrir la fiche produit pendant le remplissage du panier.
-- Sur la fiche produit, repérer l'image principale (dont l'URL contient `_H1N1_<id produit U>_`) puis **ouvrir cette image directement dans l'onglet** :
-  `location.href = img.src.split('?')[0] + '?sw=400&sh=400'` (le canvas serait bloqué sur la page produit).
-- Dans l'onglet de l'image, créer une miniature JPEG carrée de 240 px sur fond blanc et la lire :
+- Sur la fiche produit (`u_url`), lire le **chemin** de l'image principale, celle dont l'adresse contient `_H1N1_<id produit U>_`
+  (l'id produit U est le nombre à la fin de `u_url`, ex. `…/6153828.html`) :
   ```js
-  const img = document.images[0], S = 240, c = document.createElement('canvas'); c.width = c.height = S;
-  const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, S, S);
-  const r = Math.min(S / img.naturalWidth, S / img.naturalHeight), w = img.naturalWidth * r, h = img.naturalHeight * r;
-  x.drawImage(img, (S - w) / 2, (S - h) / 2, w, h); c.toDataURL('image/jpeg', 0.72)
+  // remplacer 6153828 par l'id produit U lu dans u_url (la barre d'adresse peut changer pendant le chargement)
+  new URL([...document.images].find((i) => i.src.includes('_H1N1_6153828_')).src).pathname
   ```
-- Le nom du fichier commence par le code-barres (EAN 13 chiffres, ex. `5411188110835_H1N1_6153828_S10.png`).
-- Enregistrer : `node scripts/panier.mjs photo <id> "<data:image/jpeg;base64,…>" <ean>`.
+- Enregistrer : `node scripts/panier.mjs photo <id aliment> "<chemin /dw/image/v2/…png>"`.
+  Le code-barres est lu dans le nom du fichier (`5411188110835_H1N1_6153828_S10.png`) et ajouté à la fiche s'il manque.
   Une photo prise par l'utilisateur dans l'appli n'est jamais remplacée.
 
 ## Mode automatique (tâche planifiée)

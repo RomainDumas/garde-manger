@@ -6,7 +6,7 @@
 //   node scripts/panier.mjs ajoute <id> [qty] [url] [nom] → marque « Au panier » avec la quantité TOTALE au panier (et mémorise le produit U)
 //   node scripts/panier.mjs a-faire                       → nombre d'aliments à ajouter automatiquement (0 = rien à faire)
 //   node scripts/panier.mjs photos                        → aliments avec lien Courses U mais sans photo Courses U
-//   node scripts/panier.mjs photo <id> <data:image/...> [ean] → enregistre la photo (et le code-barres s'il manque)
+//   node scripts/panier.mjs photo <id> <chemin ou url de l'image> [ean] → enregistre la photo Courses U (et le code-barres s'il manque)
 //   node scripts/panier.mjs introuvable <id> [note]       → marque « Introuvable sur U »
 //   node scripts/panier.mjs annule <id>                   → remet le statut à zéro
 
@@ -79,9 +79,13 @@ switch (cmd) {
     break;
   }
   case 'photo': {
-    const [data, ean] = rest;
-    if (!id || !data?.startsWith('data:image/')) { console.error('Usage : photo <id> <data:image/...> [ean]'); process.exit(2); }
-    const ok = await rpc('set_item_image', { p_id: id, p_image_url: data, p_barcode: ean || null });
+    const [img, ean] = rest;
+    // Accepte le chemin de l'image (/dw/image/v2/…) ou son adresse complète ; on demande une version 300 px
+    const path = img ? (img.startsWith('http') ? new URL(img).pathname : img.split('?')[0]) : '';
+    if (!id || !path.startsWith('/dw/image/')) { console.error('Usage : photo <id> </dw/image/v2/…png> [ean]'); process.exit(2); }
+    const url = `https://static.coursesu.com${path}?sw=300&sh=300`;
+    const code = ean || (path.match(/\/(\d{8,14})_[A-Z0-9]+_/) || [])[1] || null;
+    const ok = await rpc('set_item_image', { p_id: id, p_image_url: url, p_barcode: code });
     console.log(ok ? `OK : photo enregistrée pour ${id}` : `Photo non modifiée (aliment introuvable ou photo prise par l'utilisateur)`);
     break;
   }
@@ -101,6 +105,6 @@ switch (cmd) {
     await setStatus('none');
     break;
   default:
-    console.log('Usage : node scripts/panier.mjs liste | a-faire | photos | photo <id> <data> [ean] | ajoute <id> [qty] [url] [nom] | introuvable <id> [note] | annule <id>');
+    console.log('Usage : node scripts/panier.mjs liste | a-faire | photos | photo <id> <chemin image> [ean] | ajoute <id> [qty] [url] [nom] | introuvable <id> [note] | annule <id>');
     process.exit(cmd ? 2 : 0);
 }

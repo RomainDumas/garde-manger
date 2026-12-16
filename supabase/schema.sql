@@ -147,11 +147,12 @@ language sql security definer set search_path = public as $$
   select i.id, i.name, i.u_url
   from public.items i
   join public.agent_tokens t on t.owner = i.owner and t.token = p_token
-  where i.u_url is not null and (i.image_url is null or i.image_url not like 'data:%')
+  where i.u_url is not null
+    and (i.image_url is null or (i.image_url not like 'data:%' and i.image_url not like 'https://static.coursesu.com/%'))
   order by i.name
 $$;
 
--- Enregistre la photo (data URL JPEG) ; ne remplace jamais une photo prise par l'utilisateur.
+-- Enregistre la photo Courses U (adresse https://static.coursesu.com/…) ; ne remplace jamais une photo prise par l'utilisateur.
 -- Complète aussi le code-barres s'il est vide.
 create or replace function public.set_item_image(p_token text, p_id uuid, p_image_url text, p_barcode text default null)
 returns boolean
@@ -159,7 +160,7 @@ language plpgsql security definer set search_path = public as $$
 declare
   v_owner uuid;
 begin
-  if p_image_url is null or p_image_url not like 'data:image/%' or length(p_image_url) > 200000 then
+  if p_image_url is null or p_image_url not like 'https://static.coursesu.com/%' or length(p_image_url) > 1000 then
     raise exception 'image invalide';
   end if;
   select owner into v_owner from public.agent_tokens where token = p_token;
