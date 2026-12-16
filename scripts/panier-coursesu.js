@@ -40,8 +40,13 @@ async ({ target }) => {
       }
     };
 
+    // Pas de magasin choisi / pas connecté : Courses U remplace le bouton d'ajout par « Afficher le prix »
+    const noStore = [...document.querySelectorAll('[data-no-store-cta], .pdp-no-store-cta, .show-price-button')].some((e) => e.offsetParent && outsideMini(e));
     let q = qty();
     if (q >= want) return done({ status: 'ok', qty: q, added: 0 });
+    if (noStore && !(bag() && bag().offsetParent) && !(inc() && inc().offsetParent)) {
+      return done({ status: 'login', msg: 'Courses U : connectez-vous et choisissez votre magasin' });
+    }
     const b = bag();
     if (!b && !inc()) return done({ status: 'indisponible', msg: 'pas de bouton d’ajout (rupture ?)' });
     if (b && /indisponible|rupture/i.test(box()?.textContent || '')) return done({ status: 'indisponible', msg: 'produit indisponible' });

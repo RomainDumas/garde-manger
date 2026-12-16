@@ -58,6 +58,7 @@ class Automation {
     private String extractor, cartScript;
     private long scriptsAt;
     private Job current;
+    private boolean workerUsed;
     private Runnable pendingEval;
 
     private static class Job {
@@ -225,7 +226,7 @@ class Automation {
             current = null;
             queue.clear();
             busy = false;
-            if (!act.workerShown) worker.loadUrl("about:blank");
+            if (workerUsed && !act.workerShown) { worker.loadUrl("about:blank"); workerUsed = false; }
         });
     }
 
@@ -235,6 +236,7 @@ class Automation {
         if (queue.isEmpty()) { finish(); return; }
         final Job j = queue.remove(0);
         current = j;
+        workerUsed = true;
         worker.loadUrl(j.url);
         ui.postDelayed(() -> {
             if (j.closed.compareAndSet(false, true)) {
