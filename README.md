@@ -69,6 +69,9 @@ par-dessus tant que cette clé est conservée.
 - **Lien Courses U** : indispensable pour le rachat automatique (sans lien, l'aliment est seulement signalé). Collez l'URL de la
   fiche produit : la tablette complète nom, marque, rayon, code-barres, unité, photo et prix dans les 30 secondes, sans toucher
   à ce que vous avez saisi. En attendant, la tuile affiche « ⏳ Infos U à venir ».
+- **Prix à jour** : chaque nuit (1 h – 6 h), la tablette relit le prix des fiches qui n'ont pas été relues depuis 7 jours
+  (aussi avec « Vérifier maintenant »). Les changements de prix apparaissent dans le journal.
+- **🛒 en haut** : ouvre Courses U. Sur la tablette, le bandeau vert indique si vous êtes connecté et si le magasin est choisi.
 - **Produits occasionnels** : décochez « Rachat automatique » dans la fiche. Ils sont seulement signalés « Stock bas ».
 - **Connexion Courses U** : si la session expire ou si une vérification anti-robot apparaît, un bandeau rouge s'affiche.
   Touchez-le, connectez-vous : le panneau se referme tout seul et l'ajout automatique reprend.
