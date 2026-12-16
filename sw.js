@@ -1,6 +1,6 @@
 // Service worker : l'appli s'ouvre même hors ligne.
 // Changez VERSION à chaque mise en ligne pour forcer la mise à jour du cache.
-const VERSION = 'gm-v13';
+const VERSION = 'gm-v14';
 const SHELL = [
   './', './index.html', './styles.css', './app.js', './config.js', './manifest.webmanifest',
   './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png',
@@ -8,7 +8,7 @@ const SHELL = [
 const CDN = ['cdn.jsdelivr.net', 'unpkg.com', 'esm.sh'];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -24,10 +24,11 @@ self.addEventListener('fetch', (e) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
 
-  // Fichiers de l'appli : réseau d'abord (mises à jour), cache si hors ligne
+  // Fichiers de l'appli : réseau d'abord (mises à jour), cache si hors ligne.
+  // « no-cache » : on revalide auprès de GitHub Pages au lieu de reprendre une copie de moins de 10 min.
   if (url.origin === location.origin) {
     e.respondWith(
-      fetch(req)
+      fetch(req, req.mode === 'navigate' ? undefined : { cache: 'no-cache' })
         .then((res) => {
           if (res.ok) { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(req, copy)); }
           return res;
