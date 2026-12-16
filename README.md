@@ -83,6 +83,23 @@ par-dessus tant que cette clé est conservée.
 
 > Après une mise à jour, relancez [`supabase/schema.sql`](supabase/schema.sql) dans le SQL Editor : il ajoute ce qui manque sans toucher à vos données.
 
+## Mises à jour : appli web et appli Android
+
+L'appli Android n'est pas indépendante : c'est une coquille qui affiche l'appli web hébergée sur GitHub Pages
+(https://romaindumas.github.io/garde-manger/), donc exactement le même code que dans un navigateur.
+Elle n'ajoute que le plein écran, le Courses U intégré et l'automatisation toutes les 30 secondes.
+
+| Ce qu'on modifie | Où ça part | Sur la tablette |
+|---|---|---|
+| L'appli elle-même : écrans, tuiles, fiches, textes, calculs | GitHub | Automatique, au prochain lancement ou rechargement |
+| Les scripts qui lisent ou cliquent sur Courses U (`scripts/*-coursesu.js`) | GitHub | Automatique, relus toutes les heures |
+| La base de données (`supabase/schema.sql`) | GitHub, puis relancer le SQL dans Supabase | Aucun changement |
+| La coquille Android (`android/`) : panneau Courses U, fermeture automatique, automatisation | GitHub, puis nouvel APK | Il faut réinstaller l'APK |
+
+Dans la plupart des cas, il suffit donc de publier sur GitHub (`git commit` puis `git push`, en incrémentant `VERSION` dans `sw.js`) :
+la tablette et le site web prennent la nouvelle version tout seuls. GitHub ne se met pas à jour tout seul : chaque modification
+doit être publiée.
+
 ## Fichiers
 
 | Fichier | Rôle |
