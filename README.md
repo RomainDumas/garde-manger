@@ -80,6 +80,10 @@ par-dessus tant que cette clé est conservée.
 - **Journal** : ⚙️ → Tablette Android montre ce que la tablette a fait (fiches complétées, ajouts au panier, erreurs).
 - **Pas de doublon** : un aliment déjà au panier l'affiche partout (« 🛒 Au panier ×1 », ou « 🛒 1 sur 2 » s'il en manque).
 - **Courses reçues** : dans À racheter, remet les stocks à niveau quand la commande est arrivée.
+- **📅 Lire la date** (tablette Android) : dans la fiche (à côté de la date de péremption) ou après un scan de code-barres,
+  la caméra lit la date imprimée sur l'emballage (ML Kit, sur la tablette, sans Internet). La date lue deux fois de suite
+  s'affiche ; « Valider » l'enregistre. Formats reconnus : 12/05/2027, 12.05.27, 05/2027, « fin 05/2027 », 12 MAI 2027,
+  12/05 ; la date annoncée par « avant », « DLC », « EXP »… est préférée à la date de fabrication.
 - **📷 Scanner** (caméra avant) : produit connu → fiche rapide ; sinon fiche pré-remplie via [Open Food Facts](https://fr.openfoodfacts.org).
 - **Suivi en quantité** : critique quand le stock ≤ seuil ; on commande `cible − stock` (ou la « quantité à commander » sans cible).
 - **Suivi en niveau** : − / + font passer Plein → Moyen → Bas → Vide ; critique au niveau choisi.
@@ -111,6 +115,7 @@ doit être publiée.
 | `config.js` | Réglages par défaut (URL et clé Supabase) |
 | `sw.js`, `manifest.webmanifest`, `icons/` | Fonctionnement hors ligne |
 | `android/` | Appli Android : affichage plein écran, Courses U intégré, automatisation toutes les 30 s |
+| `ocr-dates.js` | Trouve la date de péremption dans le texte lu par la caméra |
 | `scripts/extract-coursesu.js` | Lit une fiche produit Courses U (nom, marque, prix, photo…) |
 | `scripts/panier-coursesu.js` | Met un produit au panier en cliquant les boutons de la fiche |
 | `scripts/etat-coursesu.js` | Lit l'état d'une page Courses U (quantité au panier, connexion, magasin) |
