@@ -75,7 +75,9 @@ Le jeton ne donne accès qu'à la liste de courses et au statut panier. Pour le 
 | **À racheter** | Ce qui manque (avec « 1 sur 2 au panier » si c'est partiel), puis ce qui est déjà au panier Courses U. |
 | **Péremption** | Les aliments triés par date, avec une alerte avant la date limite (3 jours par défaut, réglable). |
 
-- **Stock critique en direct** : dès qu'un **−** fait passer un aliment sous son seuil, une bannière propose **🛒 Ajouter sur U** (ouvre la fiche Courses U ; au retour, l'appli demande « Ajouté au panier ? » et combien) ou **Plus tard** (Claude s'en chargera à la demande).
+- **Rachat automatique** (par défaut) : dès qu'un aliment devient critique, il passe en « ⏳ Ajout auto » et Claude l'ajoute au panier Courses U depuis le Mac, à la prochaine vérification planifiée. La bannière vous le signale et propose « L'ajouter moi-même » pour ne pas attendre.
+- **Produits occasionnels** : décochez « Rachat automatique » dans la fiche. Ils sont seulement signalés « Stock bas » (section à part dans À racheter), jamais ajoutés automatiquement.
+- **Caméra** : le scanner et les photos utilisent la caméra avant (iPad fixé au mur) ; modifiable dans Réglages.
 - **Pas de doublon** : un aliment déjà au panier l'affiche partout (« 🛒 Au panier ×1 », ou « 🛒 1 sur 2 » s'il en manque), avec l'heure d'ajout ; la bannière dit alors « déjà dans le panier ». Les ajouts faits sur un autre appareil ou par Claude s'affichent en direct.
 - **📷 Scanner** : produit connu → fiche rapide ; sinon, fiche pré-remplie via [Open Food Facts](https://fr.openfoodfacts.org) (nom, marque, photo). Dans la fiche, **📷 Photo** permet aussi de photographier le produit.
 - **Suivi en quantité** : critique quand le stock ≤ seuil ; on commande `cible − stock` (ou la « quantité à commander » sans cible).

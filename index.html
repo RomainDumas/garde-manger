@@ -30,8 +30,9 @@
         <div class="photo-field">
           <div class="photo-preview" id="photo-preview"></div>
           <div class="photo-actions">
-            <label class="btn">📷 Photo<input type="file" accept="image/*" id="photo-input" hidden></label>
-            <button type="button" class="btn ghost" data-act="photo-clear">Retirer la photo</button>
+            <button type="button" class="btn" data-act="photo-cam">📷 Prendre une photo</button>
+            <label class="btn">🖼️ Choisir<input type="file" accept="image/*" id="photo-input" hidden></label>
+            <button type="button" class="btn ghost" data-act="photo-clear">Retirer</button>
             <p class="hint">Prenez une photo du produit, ou scannez son code-barres pour récupérer la photo automatiquement.</p>
           </div>
           <input type="hidden" name="image_url">
@@ -78,6 +79,9 @@
 
         <fieldset>
           <legend>Courses U</legend>
+          <label class="check"><input type="checkbox" name="auto_reorder" checked>
+            <span><b>Rachat automatique</b> — ajouté au panier U dès que le stock est critique.
+            Décochez pour un produit occasionnel : il sera seulement signalé « Stock bas ».</span></label>
           <label>Lien de la fiche produit (facultatif)<input name="u_url" type="url" placeholder="https://www.coursesu.com/p/…"></label>
           <label>Produit Courses U retenu<input name="u_product_name" placeholder="rempli automatiquement par Claude"></label>
         </fieldset>
@@ -101,6 +105,19 @@
         <label class="grow">Ou saisir le code<input id="scan-manual" inputmode="numeric" placeholder="EAN"></label>
         <button type="button" class="btn" id="scan-manual-go">OK</button>
       </div>
+    </div>
+  </dialog>
+
+  <!-- Photo par la caméra -->
+  <dialog id="dlg-photo" class="sheet">
+    <header class="sheet-head">
+      <button type="button" class="btn ghost" data-close>Annuler</button>
+      <h2>Photo du produit</h2>
+      <button type="button" class="btn primary" id="photo-shoot">Prendre</button>
+    </header>
+    <div class="sheet-body">
+      <video id="photo-video" playsinline muted autoplay></video>
+      <p class="hint" id="photo-msg">Présentez le produit devant la caméra.</p>
     </div>
   </dialog>
 

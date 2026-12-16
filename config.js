@@ -6,5 +6,6 @@ export const DEFAULT_CONFIG = {
   supabaseUrl: 'https://srtektusxcbcdxlopgks.supabase.co',    // ex. 'https://abcdefgh.supabase.co'
   supabaseKey: 'sb_publishable_GSGc3WgFUNxaFJw9tqF1Dw_4H1v3-Dd',    // clé anon / publishable du projet
   alertDays: 3,         // alerte de péremption, en jours
+  camera: 'user',       // caméra du scanner et des photos : 'user' (avant, iPad fixé au mur) ou 'environment' (arrière)
   searchUrl: 'https://www.coursesu.com/recherche?q={q}', // recherche Courses U ({q} = texte)
 };

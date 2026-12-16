@@ -8,11 +8,12 @@ Données dans Supabase (schéma : `supabase/schema.sql`). Hébergée sur GitHub 
 
 Quand l'utilisateur demande de remplir son panier Courses U :
 
-Le remplissage se fait **uniquement à la demande** (pas de tâche planifiée).
+Le remplissage se fait à la demande, ou automatiquement par la tâche planifiée (voir « Mode automatique » plus bas).
+Seuls les aliments en **rachat automatique** (`auto_reorder`) sont dans la liste ; les produits occasionnels ne sont jamais ajoutés par Claude.
 
 1. Lire la liste : `node scripts/panier.mjs liste`.
-   Pour chaque ligne, la quantité qui manque est `qty_to_order − cart_qty` (avec `cart_qty` = 0 si `cart_status` n'est pas `in_cart`).
-   Ne traiter que les lignes où il manque quelque chose. Une ligne `in_cart` avec `cart_qty` < `qty_to_order` est à **compléter**.
+   La quantité qui manque est `qty_missing` (déjà calculée : à commander − déjà au panier).
+   Ne traiter que les lignes où `qty_missing` > 0. Une ligne `in_cart` avec `qty_missing` > 0 est à **compléter**.
 2. Utiliser **Claude in Chrome** (le Chrome de l'utilisateur, où il est connecté à https://www.coursesu.com avec son magasin drive choisi).
    Si l'utilisateur n'est pas connecté ou si aucun magasin n'est choisi, s'arrêter et lui demander de le faire.
    Ne jamais saisir de mot de passe ni de code reçu par email, ni contourner une vérification anti-robot (Cloudflare, CAPTCHA) : demander à l'utilisateur.
@@ -25,3 +26,12 @@ Le remplissage se fait **uniquement à la demande** (pas de tâche planifiée).
    - si le produit est introuvable ou en rupture : `node scripts/panier.mjs introuvable <id> "<raison courte>"`.
 5. Ne **jamais** valider la commande, choisir un créneau ni payer : c'est à l'utilisateur de le faire.
 6. Terminer par un récapitulatif : produits ajoutés (quantité, prix si visible), produits introuvables, total du panier affiché.
+
+## Mode automatique (tâche planifiée)
+
+1. Exécuter `node scripts/panier.mjs a-faire`. S'il affiche `0`, **s'arrêter immédiatement** sans ouvrir Chrome ni rien faire d'autre.
+2. Sinon, suivre la procédure ci-dessus, avec ces différences (personne n'est là pour répondre) :
+   - en cas de doute entre plusieurs produits, ne pas choisir : `introuvable <id> "Choix du produit à confirmer"` (l'utilisateur ajoutera le lien Courses U dans la fiche) ;
+   - si Courses U demande une connexion, un code reçu par email ou une vérification anti-robot, s'arrêter sans rien marquer : la prochaine vérification réessaiera ;
+   - ignorer les lignes `not_found` (elles attendent une correction de l'utilisateur).
+3. Fermer les onglets ouverts et terminer par un récapitulatif court.

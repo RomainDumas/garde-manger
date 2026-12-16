@@ -24,6 +24,7 @@ create table if not exists public.items (
   level           smallint not null default 3 check (level between 0 and 3),
   critical_level  smallint not null default 1 check (critical_level between 0 and 3),
   order_qty       numeric not null default 1,   -- quantité à commander (mode niveau, ou mode quantité sans cible)
+  auto_reorder    boolean not null default true, -- false : signalé quand le stock est bas, jamais ajouté automatiquement
   -- péremption
   expires_on      date,
   -- Courses U
@@ -40,6 +41,7 @@ create table if not exists public.items (
 
 -- Mise à niveau des bases créées avec une version précédente
 alter table public.items add column if not exists cart_added_at timestamptz;
+alter table public.items add column if not exists auto_reorder boolean not null default true;
 
 create index if not exists items_owner_idx on public.items(owner);
 create index if not exists items_barcode_idx on public.items(barcode);
@@ -91,16 +93,20 @@ drop function if exists public.get_shopping_list(text);
 create or replace function public.get_shopping_list(p_token text)
 returns table (
   id uuid, name text, brand text, category text, barcode text,
-  u_url text, u_product_name text, qty_to_order numeric, unit text,
+  u_url text, u_product_name text, qty_to_order numeric, qty_missing numeric, unit text,
   cart_status text, cart_qty numeric, cart_added_at timestamptz, cart_note text
 )
 language sql security definer set search_path = public as $$
   select i.id, i.name, i.brand, i.category, i.barcode,
-         i.u_url, i.u_product_name, public.item_to_order(i), i.unit,
+         i.u_url, i.u_product_name, public.item_to_order(i),
+         case when public.item_is_critical(i) and i.auto_reorder
+              then greatest(public.item_to_order(i) - case when i.cart_status = 'in_cart' then coalesce(i.cart_qty, 0) else 0 end, 0)
+              else 0 end,
+         i.unit,
          i.cart_status, i.cart_qty, i.cart_added_at, i.cart_note
   from public.items i
   join public.agent_tokens t on t.owner = i.owner and t.token = p_token
-  where public.item_is_critical(i) or i.cart_status = 'in_cart'
+  where (public.item_is_critical(i) and i.auto_reorder) or i.cart_status = 'in_cart'
   order by i.category nulls last, i.name
 $$;
 

@@ -4,6 +4,7 @@
 //
 //   node scripts/panier.mjs liste                         → JSON des aliments à commander / déjà au panier
 //   node scripts/panier.mjs ajoute <id> [qty] [url] [nom] → marque « Au panier » avec la quantité TOTALE au panier (et mémorise le produit U)
+//   node scripts/panier.mjs a-faire                       → nombre d'aliments à ajouter automatiquement (0 = rien à faire)
 //   node scripts/panier.mjs introuvable <id> [note]       → marque « Introuvable sur U »
 //   node scripts/panier.mjs annule <id>                   → remet le statut à zéro
 
@@ -65,6 +66,12 @@ switch (cmd) {
     console.log(JSON.stringify(rows, null, 2));
     break;
   }
+  case 'a-faire': {
+    const rows = await rpc('get_shopping_list', {});
+    const todo = rows.filter((r) => Number(r.qty_missing) > 0 && r.cart_status !== 'not_found');
+    console.log(todo.length);
+    break;
+  }
   case 'ajoute': {
     const [qty, url, ...name] = rest;
     await setStatus('in_cart', {
@@ -81,6 +88,6 @@ switch (cmd) {
     await setStatus('none');
     break;
   default:
-    console.log('Usage : node scripts/panier.mjs liste | ajoute <id> [qty] [url] [nom] | introuvable <id> [note] | annule <id>');
+    console.log('Usage : node scripts/panier.mjs liste | a-faire | ajoute <id> [qty] [url] [nom] | introuvable <id> [note] | annule <id>');
     process.exit(cmd ? 2 : 0);
 }
