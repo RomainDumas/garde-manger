@@ -1,0 +1,92 @@
+# 🥫 Garde-manger
+
+Une appli pour suivre vos stocks d'aliments sur iPad. Elle détecte les produits en stock critique, et Claude ajoute ensuite ces produits à votre panier **Courses U**.
+
+- C'est une **PWA** : elle s'installe sur l'iPad depuis Safari, sans App Store, et c'est gratuit.
+- Les **données** sont stockées dans **Supabase** (offre gratuite) et synchronisées en temps réel entre les appareils du foyer.
+- L'appli est **hébergée** sur **GitHub Pages** (gratuit).
+- Pour **remplir le panier**, Claude utilise Chrome sur votre Mac.
+
+Vous pouvez essayer l'appli tout de suite en **mode démo** (les données restent sur l'appareil), sans rien configurer.
+
+---
+
+## 1. Créer la base Supabase (≈ 5 min)
+
+1. Créez un compte sur <https://supabase.com>, puis cliquez sur **New project**. Choisissez la région *Europe (Paris ou Frankfurt)* et notez le mot de passe de la base, il ne vous resservira pas ici.
+2. Ouvrez **SQL Editor** → **New query**, collez tout le contenu de [`supabase/schema.sql`](supabase/schema.sql), puis cliquez sur **Run**.
+3. Allez dans **Authentication → Users → Add user → Create new user**. Saisissez l'**email et le mot de passe du foyer** et cochez *Auto Confirm User*.
+4. Allez dans **Authentication → Sign In / Providers** et **désactivez « Allow new users to sign up »**. Ainsi, personne d'autre ne peut créer de compte.
+5. Allez dans **Project Settings → API** (ou *API Keys*) et notez :
+   - l'**URL du projet** (`https://xxxx.supabase.co`) ;
+   - la clé **anon** (ou *publishable*). Ne prenez **jamais** la clé `service_role` / *secret*.
+
+> Facultatif : renseignez l'URL et la clé dans [`config.js`](config.js). Les appareils du foyer n'auront alors à saisir que l'email et le mot de passe.
+
+> L'offre gratuite de Supabase met le projet en pause après 7 jours sans aucune activité. Si cela arrive, il suffit de le réactiver depuis le tableau de bord.
+
+## 2. Mettre l'appli en ligne avec GitHub Pages
+
+1. Sur GitHub, créez un dépôt (par exemple `garde-manger`). Il peut être public : il ne contient aucun secret, car `.env.local` est ignoré.
+2. Depuis ce dossier :
+   ```bash
+   git init && git add . && git commit -m "Garde-manger"
+   git branch -M main
+   git remote add origin https://github.com/<votre-compte>/garde-manger.git
+   git push -u origin main
+   ```
+3. Sur GitHub, allez dans **Settings → Pages → Source : Deploy from a branch**, choisissez **main** et **/ (root)**, puis **Save**.
+4. Après environ une minute, l'appli est disponible sur `https://<votre-compte>.github.io/garde-manger/`.
+
+Pour chaque mise à jour, incrémentez `VERSION` dans `sw.js`, puis faites `git commit` et `git push`.
+
+## 3. Installer sur l'iPad
+
+1. Ouvrez l'adresse GitHub Pages dans **Safari**.
+2. Touchez **Partager** puis **Sur l'écran d'accueil**.
+3. Lancez l'appli depuis l'icône. Saisissez l'URL et la clé Supabase (sauf si elles sont déjà dans `config.js`), puis l'email et le mot de passe du foyer.
+
+Faites de même sur les autres appareils du foyer : iPhone, Mac, etc.
+
+## 4. Laisser Claude remplir le panier Courses U
+
+À faire une seule fois, sur le Mac :
+
+1. Dans l'appli, ouvrez **Réglages → Jeton pour Claude → Générer un jeton**, puis copiez-le.
+2. Dans ce dossier, copiez `.env.example` en `.env.local` et remplissez-le : URL Supabase, clé anon et jeton.
+3. Installez l'extension **Claude in Chrome**. Dans Chrome, connectez-vous à <https://www.coursesu.com> et choisissez votre magasin drive.
+
+Ensuite, à chaque fois, ouvrez Claude dans ce dossier et dites :
+
+> **remplis mon panier U**
+
+Claude lit la liste « À racheter » et ajoute chaque produit dans votre Chrome. Il retient le produit U choisi pour les fois suivantes, puis marque les aliments « Dans le panier » dans l'appli. **Vous validez le créneau et payez vous-même.**
+Quand les courses sont arrivées, utilisez l'onglet **À racheter** puis **Courses reçues**. Les stocks se remettent à niveau.
+
+Le jeton ne donne accès qu'à la liste de courses et au statut panier. Pour le révoquer, il suffit d'en générer un nouveau.
+
+---
+
+## Utilisation
+
+| Onglet | Rôle |
+|---|---|
+| **Stock** | Tous les aliments, classés par rayon. Les boutons **− / +** servent pour les quantités, les boutons **Vide / Bas / Moyen / Plein** pour les niveaux. Touchez un aliment pour ouvrir sa fiche. |
+| **À racheter** | Les aliments en stock critique avec la quantité à commander, puis ceux déjà dans le panier. |
+| **Péremption** | Les aliments triés par date, avec une alerte avant la date limite (3 jours par défaut, réglable). |
+
+- **📷 Scanner** : si le produit est déjà connu, sa fiche rapide s'ouvre. Sinon, l'appli crée une fiche pré-remplie avec les informations d'[Open Food Facts](https://fr.openfoodfacts.org) (nom, marque, photo).
+- **Suivi en quantité** : le produit devient critique quand le stock est inférieur ou égal au seuil. On commande alors `cible − stock`, ou la « quantité à commander » si aucune cible n'est fixée.
+- **Suivi en niveau** : le produit devient critique au niveau choisi. On commande alors la « quantité à commander ».
+- **Lien Courses U** (facultatif) : collez l'URL de la fiche produit pour imposer un produit précis.
+
+## Fichiers
+
+| Fichier | Rôle |
+|---|---|
+| `index.html`, `styles.css`, `app.js` | L'appli |
+| `config.js` | Réglages par défaut (URL et clé Supabase facultatives) |
+| `sw.js`, `manifest.webmanifest`, `icons/` | Installation et fonctionnement hors ligne |
+| `supabase/schema.sql` | Tables, sécurité (RLS) et fonctions pour Claude |
+| `scripts/panier.mjs` | Outil en ligne de commande utilisé par Claude pour la liste et le statut panier |
+| `CLAUDE.md` | Procédure suivie par Claude pour remplir le panier |

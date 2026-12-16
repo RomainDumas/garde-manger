@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Garde-manger">
+  <meta name="theme-color" content="#1f7a4d">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <link rel="stylesheet" href="styles.css">
+  <title>Garde-manger</title>
+</head>
+<body>
+  <div id="root"><div class="splash">Chargement…</div></div>
+
+  <!-- Fiche aliment -->
+  <dialog id="dlg-item" class="sheet">
+    <form id="item-form" method="dialog" autocomplete="off">
+      <header class="sheet-head">
+        <button type="button" class="btn ghost" data-close>Annuler</button>
+        <h2 id="item-title">Aliment</h2>
+        <button type="submit" class="btn primary" value="save">Enregistrer</button>
+      </header>
+      <div class="sheet-body">
+        <input type="hidden" name="id">
+        <div class="row">
+          <label class="grow">Nom<input name="name" required placeholder="ex. Thon au naturel"></label>
+          <label class="grow">Marque<input name="brand" placeholder="ex. Petit Navire"></label>
+        </div>
+        <div class="row">
+          <label class="grow">Catégorie / rayon<input name="category" list="cat-list" placeholder="Choisir ou saisir"></label>
+          <label class="grow">Code-barres
+            <span class="with-btn"><input name="barcode" inputmode="numeric" placeholder="EAN"><button type="button" class="btn" data-act="scan-field" title="Scanner">📷</button></span>
+          </label>
+        </div>
+        <datalist id="cat-list"></datalist>
+
+        <fieldset class="seg-field">
+          <legend>Suivi du stock</legend>
+          <div class="seg">
+            <label><input type="radio" name="mode" value="qty" checked><span>Quantité</span></label>
+            <label><input type="radio" name="mode" value="level"><span>Niveau</span></label>
+          </div>
+        </fieldset>
+
+        <div class="mode-qty">
+          <div class="row">
+            <label>En stock<input name="qty" type="number" step="any" min="0" inputmode="decimal"></label>
+            <label>Unité<input name="unit" placeholder="boîtes, L, kg…"></label>
+            <label>Seuil critique<input name="threshold" type="number" step="any" min="0" inputmode="decimal"></label>
+            <label>Quantité cible<input name="target" type="number" step="any" min="0" inputmode="decimal" placeholder="facultatif"></label>
+          </div>
+          <p class="hint">Critique quand le stock ≤ seuil. On commande alors « cible − stock » (ou la quantité à commander si pas de cible).</p>
+        </div>
+        <div class="mode-level">
+          <div class="row">
+            <label>Niveau actuel<select name="level"></select></label>
+            <label>Critique à partir de<select name="critical_level"></select></label>
+          </div>
+        </div>
+        <div class="row">
+          <label>Quantité à commander<input name="order_qty" type="number" step="any" min="1" inputmode="decimal"></label>
+          <label>Date de péremption<input name="expires_on" type="date"></label>
+        </div>
+
+        <fieldset>
+          <legend>Courses U</legend>
+          <label>Lien de la fiche produit (facultatif)<input name="u_url" type="url" placeholder="https://www.coursesu.com/p/…"></label>
+          <label>Produit Courses U retenu<input name="u_product_name" placeholder="rempli automatiquement par Claude"></label>
+        </fieldset>
+        <label>Photo (URL)<input name="image_url" type="url" placeholder="facultatif"></label>
+        <label>Notes<textarea name="notes" rows="2"></textarea></label>
+        <div class="danger-zone"><button type="button" class="btn danger" data-act="delete">Supprimer cet aliment</button></div>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Scanner -->
+  <dialog id="dlg-scan" class="sheet">
+    <header class="sheet-head">
+      <button type="button" class="btn ghost" data-close>Fermer</button>
+      <h2>Scanner un code-barres</h2>
+      <span></span>
+    </header>
+    <div class="sheet-body">
+      <div id="reader"></div>
+      <p class="hint" id="scan-msg">Placez le code-barres dans le cadre.</p>
+      <div class="row">
+        <label class="grow">Ou saisir le code<input id="scan-manual" inputmode="numeric" placeholder="EAN"></label>
+        <button type="button" class="btn" id="scan-manual-go">OK</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Résultat de scan -->
+  <dialog id="dlg-quick" class="sheet small">
+    <header class="sheet-head">
+      <button type="button" class="btn ghost" data-close>Fermer</button>
+      <h2>Produit trouvé</h2>
+      <span></span>
+    </header>
+    <div class="sheet-body" id="quick-body"></div>
+  </dialog>
+
+  <!-- Réglages -->
+  <dialog id="dlg-settings" class="sheet">
+    <header class="sheet-head">
+      <button type="button" class="btn ghost" data-close>Fermer</button>
+      <h2>Réglages</h2>
+      <span></span>
+    </header>
+    <div class="sheet-body" id="settings-body"></div>
+  </dialog>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
