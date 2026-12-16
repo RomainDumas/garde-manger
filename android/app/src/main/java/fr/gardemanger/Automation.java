@@ -53,6 +53,8 @@ class Automation {
     private final List<Job> queue = new ArrayList<>();
 
     private volatile boolean busy, pausedForUser, needUser, stopped;
+    // Connexion Courses U demandée : seul le panier attend, les fiches continuent
+    private volatile boolean cartBlocked;
     private volatile String state = "Démarrage…";
     private volatile long lastRun;
     private volatile String extractor, cartScript, stateScript;
@@ -115,6 +117,7 @@ class Automation {
         ui.post(() -> {
             skip.clear();
             needUser = false;
+            cartBlocked = false;
             act.hideAlert();
             if (!busy && !pausedForUser) cycle();
         });
@@ -131,6 +134,7 @@ class Automation {
     void resumeFromUser() {
         pausedForUser = false;
         needUser = false;
+        cartBlocked = false;
         skip.clear();
         ui.postDelayed(() -> { if (!busy && !pausedForUser) cycle(); }, 1500);
     }
@@ -141,7 +145,7 @@ class Automation {
             o.put("enabled", !prefs.getString("token", "").isEmpty());
             o.put("state", state);
             o.put("lastRun", lastRun);
-            o.put("needUser", needUser);
+            o.put("needUser", needUser || cartBlocked);
             o.put("cart", prefs.getBoolean("cart", true));
             o.put("enrich", prefs.getBoolean("enrich", true));
             o.put("journal", new JSONArray(journal));
@@ -173,7 +177,8 @@ class Automation {
                 loadScripts();
                 List<Job> jobs = new ArrayList<>();
                 int noLink = 0;
-                if (doCart && !needUser) {
+                List<Job> cartJobs = new ArrayList<>();
+                if (doCart && !needUser && !cartBlocked) {
                     JSONArray rows = new JSONArray(rpc(token, "get_shopping_list", new JSONObject()));
                     for (int i = 0; i < rows.length(); i++) {
                         JSONObject r = rows.getJSONObject(i);
@@ -182,7 +187,7 @@ class Automation {
                         if (!PRODUCT_URL.matcher(url).matches()) { noLink++; continue; }
                         Job j = job("cart", r, url);
                         j.target = (int) Math.max(1, Math.ceil(r.optDouble("qty_to_order", 1)));
-                        if (!skipped("cart" + j.id)) jobs.add(j);
+                        if (!skipped("cart" + j.id)) cartJobs.add(j);
                     }
                 }
                 if (doEnrich) {
@@ -198,8 +203,10 @@ class Automation {
                         if (!skipped("enrich" + j.id)) jobs.add(j);
                     }
                 }
+                jobs.addAll(cartJobs); // les fiches d'abord : elles ne demandent pas de connexion
                 lastRun = System.currentTimeMillis();
-                state = jobs.isEmpty()
+                state = jobs.isEmpty() && cartBlocked ? "Panier en attente : connectez-vous à Courses U (bandeau rouge)"
+                        : jobs.isEmpty()
                         ? (noLink > 0 ? noLink + " produit(s) à commander sans lien Courses U" : "À jour")
                         : jobs.size() + " tâche(s) en cours…";
                 ui.post(() -> { queue.clear(); queue.addAll(jobs); next(); });
@@ -271,7 +278,7 @@ class Automation {
         String title = worker.getTitle() == null ? "" : worker.getTitle();
         String url = worker.getUrl() == null ? "" : worker.getUrl();
         if (CHALLENGE.matcher(title).find()) { askUser(j, "Courses U demande une vérification — touchez ici"); return; }
-        if (url.contains("login") || url.contains("connexion")) { askUser(j, "Courses U demande de vous connecter — touchez ici"); return; }
+        if (url.contains("login") || url.contains("connexion")) { needLogin(j); return; }
 
         if (j.kind.equals("enrich")) {
             worker.evaluateJavascript(extractor, v -> io.execute(() -> handleEnrich(j, v)));
@@ -303,6 +310,18 @@ class Automation {
         busy = false; // la page reste ouverte pour l'utilisateur
     }
 
+    /** Connexion ou magasin manquant : le panier attend l'utilisateur, les fiches restantes continuent. */
+    private void needLogin(Job j) {
+        if (!j.closed.compareAndSet(false, true)) return;
+        String msg = "Courses U : connectez-vous et choisissez votre magasin — touchez ici";
+        if (!cartBlocked) log("Panier en attente : connexion à Courses U nécessaire");
+        cartBlocked = true;
+        state = "Panier en attente : connectez-vous à Courses U (bandeau rouge)";
+        act.showAlert(msg);
+        queue.removeIf(q -> q.kind.equals("cart"));
+        done(j);
+    }
+
     private void handleEnrich(Job j, String value) {
         if (!j.closed.compareAndSet(false, true)) return;
         try {
@@ -314,7 +333,9 @@ class Automation {
                 JSONObject a = new JSONObject().put("p_id", j.id).put("p_info", info);
                 rpc(prefs.getString("token", ""), "set_item_info", a);
                 String price = info.isNull("u_price") ? "" : " — " + String.valueOf(info.optDouble("u_price")).replace('.', ',') + " €";
-                log("✓ Fiche complétée : " + info.optString("name", info.optString("u_product_name")) + price);
+                String n = info.optString("name", info.optString("u_product_name"));
+                if (!n.isEmpty()) names.put(j.id, n);
+                log("✓ Fiche complétée : " + n + price);
             } else {
                 skip.put("enrich" + j.id, System.currentTimeMillis() + RETRY);
                 log("Page illisible : " + j.url + " — nouvel essai dans 1 h");
@@ -351,7 +372,7 @@ class Automation {
                     break;
                 case "login":
                     j.closed.set(false);
-                    ui.post(() -> askUser(j, "Courses U demande de vous connecter — touchez ici"));
+                    ui.post(() -> needLogin(j));
                     return;
                 default:
                     skip.put("cart" + j.id, System.currentTimeMillis() + RETRY);
@@ -364,7 +385,14 @@ class Automation {
         done(j);
     }
 
-    private static String label(Job j) { return j.name.isEmpty() ? j.url : j.name; }
+    // Noms appris en complétant une fiche (un produit créé avec son seul lien n'a pas encore de nom)
+    private final java.util.Map<String, String> names = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private String label(Job j) {
+        if (!j.name.isEmpty()) return j.name;
+        String n = names.get(j.id);
+        return n != null ? n : j.url;
+    }
 
     private static String decode(String v) {
         try {
