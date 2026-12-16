@@ -935,6 +935,9 @@ function resizeImage(file, max = 320) {
   });
 }
 
+// Numéro du produit dans un lien Courses U (…/6153828.html) : identifie le produit, quels que soient les paramètres du lien
+const uProductId = (url) => (String(url || '').match(/coursesu\.com\/.*?(\d+)\.html/) || [])[1] || null;
+
 async function saveItemForm(e) {
   e.preventDefault();
   const f = e.target;
@@ -954,6 +957,14 @@ async function saveItemForm(e) {
   if (!obj.name && !obj.u_url) return toast('Indiquez un nom ou un lien Courses U');
   obj.name ??= '';
   const id = fd.get('id');
+  // Pas de doublon : un même produit Courses U (même numéro dans le lien) ne peut exister qu'une fois
+  const pid = uProductId(obj.u_url);
+  const twin = pid && state.items.find((x) => x.id !== id && uProductId(x.u_url) === pid);
+  if (twin) {
+    const label = twin.name || twin.u_product_name || 'sans nom';
+    if (confirm(`Ce produit Courses U existe déjà : « ${label} ».\n\nOuvrir sa fiche ?`)) { $('#dlg-item').close(); openItem(twin); }
+    return;
+  }
   if (!id && f.dataset.extra) Object.assign(obj, JSON.parse(f.dataset.extra));
   try {
     if (id) await state.store.update(id, obj);
