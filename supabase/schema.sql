@@ -199,6 +199,19 @@ language sql security definer set search_path = public as $$
   order by i.name
 $$;
 
+-- Fiches déjà complétées dont le prix n'a pas été relu depuis 7 jours (relues la nuit par la tablette)
+create or replace function public.get_price_refresh(p_token text)
+returns table (id uuid, name text, u_url text, u_price numeric)
+language sql security definer set search_path = public as $$
+  select i.id, i.name, i.u_url, i.u_price
+  from public.items i
+  join public.agent_tokens t on t.owner = i.owner and t.token = p_token
+  where i.u_url is not null and i.u_url = i.enriched_url
+    and (i.enriched_at is null or i.enriched_at < now() - interval '7 days')
+  order by i.enriched_at nulls first
+  limit 50
+$$;
+
 -- Recopie les infos d'une fiche Courses U. Ne remplace jamais ce que l'utilisateur a saisi
 -- (nom, marque, rayon, code-barres, unité, photo prise dans l'appli) ; le prix est toujours mis à jour.
 create or replace function public.set_item_info(p_token text, p_id uuid, p_info jsonb)
@@ -235,6 +248,8 @@ end $$;
 revoke all on function public.get_enrich_todo(text) from public;
 revoke all on function public.set_item_info(text, uuid, jsonb) from public;
 grant execute on function public.get_enrich_todo(text) to anon, authenticated;
+revoke all on function public.get_price_refresh(text) from public;
+grant execute on function public.get_price_refresh(text) to anon, authenticated;
 grant execute on function public.set_item_info(text, uuid, jsonb) to anon, authenticated;
 
 revoke all on function public.get_shopping_list(text) from public;

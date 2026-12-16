@@ -46,7 +46,8 @@ public class MainActivity extends Activity {
 
     WebView appView, workerView;
     private LinearLayout workerPanel;
-    private TextView alertBar;
+    private TextView alertBar, panelTitle;
+    private static final String PANEL_HINT = "Courses U — connectez-vous ou passez la vérification si besoin, puis touchez « Fermer ».";
     private FrameLayout root;
     private Automation auto;
     private volatile String appUrl = "";
@@ -79,8 +80,9 @@ public class MainActivity extends Activity {
         bar.setBackgroundColor(Color.parseColor("#2e7d4f"));
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setPadding(dp(12), dp(6), dp(8), dp(6));
-        TextView title = new TextView(this);
-        title.setText("Courses U — connectez-vous ou passez la vérification si besoin, puis touchez « Fermer ».");
+        panelTitle = new TextView(this);
+        TextView title = panelTitle;
+        title.setText(PANEL_HINT);
         title.setTextColor(Color.WHITE);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         bar.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
@@ -225,7 +227,8 @@ public class MainActivity extends Activity {
         addDetected = false;
         stateReadyAt = System.currentTimeMillis() + 3000;
         ui.removeCallbacks(watch);
-        if (!"manual".equals(mode)) ui.postDelayed(watch, 1500);
+        panelTitle.setText(PANEL_HINT);
+        ui.postDelayed(watch, 1500);
         auto.pauseForUser();
         if (url != null) workerView.loadUrl(url);
         else if (workerView.getUrl() == null || "about:blank".equals(workerView.getUrl())) workerView.loadUrl("https://www.coursesu.com/");
@@ -256,7 +259,7 @@ public class MainActivity extends Activity {
     private final Runnable watch = new Runnable() {
         @Override
         public void run() {
-            if (!workerShown || "manual".equals(panelMode)) return;
+            if (!workerShown) return;
             ui.postDelayed(this, 1500);
             String script = auto.stateScript();
             if (script == null || System.currentTimeMillis() < stateReadyAt) return;
@@ -271,6 +274,13 @@ public class MainActivity extends Activity {
 
     private void onPanelState(JSONObject st) {
         if (!workerShown) return;
+        // Bandeau du panneau : état de la connexion, mis à jour en continu
+        String info;
+        if (st.optBoolean("challenge")) info = "⚠️ Vérification anti-robot : passez-la, puis touchez « Fermer ».";
+        else if (!st.optBoolean("logged")) info = "⚠️ Non connecté à Courses U : connectez-vous (« Se connecter » en haut de la page).";
+        else if (!st.optBoolean("store")) info = "⚠️ Connecté, mais aucun magasin choisi : choisissez votre drive.";
+        else info = "✓ Connecté à Courses U, magasin choisi : l’ajout automatique au panier fonctionne.";
+        panelTitle.setText(info);
         if ("login".equals(panelMode)) {
             if (!st.optBoolean("challenge") && st.optBoolean("store") && st.optBoolean("logged")) {
                 toastInApp("Courses U : connecté, l’ajout automatique reprend");

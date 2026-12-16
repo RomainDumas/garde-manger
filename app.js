@@ -384,6 +384,7 @@ function renderShell() {
       <button data-view="expiry">Péremption <span class="count warn" id="c-exp"></span></button>
     </nav>
     <div class="actions">
+      <a class="icon-btn" href="https://www.coursesu.com/" target="_blank" rel="noopener" aria-label="Ouvrir Courses U (vérifier la connexion)" title="Ouvrir Courses U">🛒</a>
       <button class="icon-btn" data-act="scan" aria-label="Scanner un code-barres" title="Scanner">📷</button>
       <button class="icon-btn" data-act="settings" aria-label="Réglages" title="Réglages">⚙️</button>
       <button class="icon-btn primary" data-act="add" aria-label="Ajouter un aliment" title="Ajouter">+</button>

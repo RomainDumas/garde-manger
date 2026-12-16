@@ -55,6 +55,9 @@ class Automation {
     private volatile boolean busy, pausedForUser, needUser, stopped;
     // Connexion Courses U demandée : seul le panier attend, les fiches continuent
     private volatile boolean cartBlocked;
+    // Relecture hebdomadaire des prix : la nuit (1 h – 6 h), ou tout de suite avec « Vérifier maintenant »
+    private volatile boolean forceRefresh;
+    private static final long REFRESH_SKIP = 20 * 3600_000L;
     private volatile String state = "Démarrage…";
     private volatile long lastRun;
     private volatile String extractor, cartScript, stateScript;
@@ -65,6 +68,7 @@ class Automation {
 
     private static class Job {
         String kind, id, url, name;
+        double oldPrice = Double.NaN;
         int target;
         boolean evaluated;
         final AtomicBoolean closed = new AtomicBoolean(false);
@@ -118,6 +122,7 @@ class Automation {
             skip.clear();
             needUser = false;
             cartBlocked = false;
+            forceRefresh = true;
             act.hideAlert();
             if (!busy && !pausedForUser) cycle();
         });
@@ -204,6 +209,22 @@ class Automation {
                     }
                 }
                 jobs.addAll(cartJobs); // les fiches d'abord : elles ne demandent pas de connexion
+                int hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
+                if (doEnrich && (forceRefresh || (hour >= 1 && hour < 6))) {
+                    forceRefresh = false;
+                    try {
+                        JSONArray rows = new JSONArray(rpc(token, "get_price_refresh", new JSONObject()));
+                        for (int i = 0; i < rows.length(); i++) {
+                            JSONObject r = rows.getJSONObject(i);
+                            String url = cleanUrl(r.optString("u_url", ""));
+                            Job j = job("price", r, url);
+                            j.oldPrice = r.isNull("u_price") ? Double.NaN : r.optDouble("u_price");
+                            if (PRODUCT_URL.matcher(url).matches() && !skipped("price" + j.id)) jobs.add(j);
+                        }
+                    } catch (Exception e) {
+                        log("Relecture des prix indisponible : relancez supabase/schema.sql (" + e.getMessage() + ")");
+                    }
+                }
                 lastRun = System.currentTimeMillis();
                 state = jobs.isEmpty() && cartBlocked ? "Panier en attente : connectez-vous à Courses U (bandeau rouge)"
                         : jobs.isEmpty()
@@ -280,7 +301,7 @@ class Automation {
         if (CHALLENGE.matcher(title).find()) { askUser(j, "Courses U demande une vérification — touchez ici"); return; }
         if (url.contains("login") || url.contains("connexion")) { needLogin(j); return; }
 
-        if (j.kind.equals("enrich")) {
+        if (!j.kind.equals("cart")) {
             worker.evaluateJavascript(extractor, v -> io.execute(() -> handleEnrich(j, v)));
         } else {
             worker.evaluateJavascript("window.__gmResult=null;(" + cartScript.trim() + ")({target:" + j.target + "});void 0", null);
@@ -329,6 +350,21 @@ class Automation {
             JSONObject info = parsed instanceof JSONObject ? (JSONObject) parsed : null;
             boolean ok = info != null && !info.optString("u_product_name").isEmpty()
                     && (!info.isNull("u_price") || !info.isNull("image_path"));
+            if (j.kind.equals("price")) {
+                // Prix illisible (magasin non choisi, produit retiré…) : on garde l'ancien, nouvel essai la nuit suivante
+                if (info == null || info.isNull("u_price")) {
+                    skip.put("price" + j.id, System.currentTimeMillis() + REFRESH_SKIP);
+                    log("Prix non relu : " + label(j) + " (nouvel essai la nuit prochaine)");
+                } else {
+                    rpc(prefs.getString("token", ""), "set_item_info", new JSONObject().put("p_id", j.id).put("p_info", info));
+                    double p = info.optDouble("u_price");
+                    if (Double.isNaN(j.oldPrice) || Math.abs(p - j.oldPrice) > 0.004) {
+                        log("💶 Prix mis à jour : " + label(j) + " — " + euro(j.oldPrice) + " → " + euro(p));
+                    }
+                }
+                done(j);
+                return;
+            }
             if (ok) {
                 JSONObject a = new JSONObject().put("p_id", j.id).put("p_info", info);
                 rpc(prefs.getString("token", ""), "set_item_info", a);
@@ -341,10 +377,14 @@ class Automation {
                 log("Page illisible : " + j.url + " — nouvel essai dans 1 h");
             }
         } catch (Exception e) {
-            skip.put("enrich" + j.id, System.currentTimeMillis() + RETRY);
+            skip.put(j.kind + j.id, System.currentTimeMillis() + (j.kind.equals("price") ? REFRESH_SKIP : RETRY));
             log("Erreur fiche " + label(j) + " : " + e.getMessage());
         }
         done(j);
+    }
+
+    private static String euro(double v) {
+        return Double.isNaN(v) ? "?" : String.format(java.util.Locale.FRANCE, "%.2f €", v);
     }
 
     private void handleCart(Job j, String s) {
