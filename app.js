@@ -494,6 +494,13 @@ function pic(it) {
 
 function flags(it) {
   const f = [];
+  // Péremption : jours restants (vert ≥ 5 j, orange 2 à 4 j, rouge < 2 j)
+  const d = daysLeft(it);
+  if (d !== null) {
+    const cls = d >= 5 ? 'ok' : d >= 2 ? 'soon' : 'late';
+    const txt = d < 0 ? 'Périmé' : d === 0 ? 'Aujourd’hui' : `${d} j`;
+    f.push(`<span class="flag days ${cls}" title="Péremption : ${esc(it.expires_on)}">📅 ${txt}</span>`);
+  }
   const miss = missing(it);
   if (inCart(it) && miss > 0) f.push(`<span class="flag part">🛒 ${fmt(cartQty(it))} sur ${fmt(cartQty(it) + miss)}</span>`);
   else if (inCart(it)) f.push(`<span class="flag cart">🛒 Au panier ×${fmt(cartQty(it))}</span>`);
@@ -501,9 +508,6 @@ function flags(it) {
   else if (lowStock(it)) f.push('<span class="flag low">Stock bas</span>');
   if (it.cart_status === 'not_found') f.push(`<span class="flag warn">${esc(it.cart_note || 'Introuvable sur U')}</span>`);
   if (pendingInfo(it)) f.push('<span class="flag low">⏳ Infos U à venir</span>');
-  const d = daysLeft(it);
-  if (d !== null && d < 0) f.push(`<span class="flag expired">Périmé</span>`);
-  else if (d !== null && d <= num(state.cfg.alertDays, 3)) f.push(`<span class="flag exp">⏳ ${d === 0 ? 'Aujourd’hui' : d + ' j'}</span>`);
   return f.join('');
 }
 
