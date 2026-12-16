@@ -133,6 +133,10 @@ revoke all on function public.set_cart_status(text, uuid, text, numeric, text, t
 grant execute on function public.get_shopping_list(text) to anon, authenticated;
 grant execute on function public.set_cart_status(text, uuid, text, numeric, text, text, text) to anon, authenticated;
 
+-- ---------- Droits des utilisateurs connectés (filtrés par les règles RLS ci-dessus) ----------
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on public.items, public.agent_tokens to authenticated;
+
 -- ---------- Temps réel (synchronisation entre appareils) ----------
 do $$
 begin
