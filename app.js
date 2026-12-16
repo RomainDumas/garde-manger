@@ -377,17 +377,16 @@ function renderShell() {
   ${state.cfg.mode === 'demo' ? '<div class="offline">Mode démo : données enregistrées sur cet appareil uniquement</div>' : ''}
   <div id="net" class="offline" hidden>Hors ligne : les modifications ne seront pas enregistrées</div>
   <header class="topbar">
-    <div class="brand">🥫 Garde-manger</div>
     <nav class="tabs">
       <button data-view="stock">Stock</button>
       <button data-view="buy">À racheter <span class="count" id="c-buy"></span></button>
       <button data-view="expiry">Péremption <span class="count warn" id="c-exp"></span></button>
     </nav>
+    <label class="hsearch" aria-label="Rechercher">
+      <span class="hsearch-icon" aria-hidden="true">🔍</span>
+      <input class="search" type="search" placeholder="Rechercher un aliment, une marque…">
+    </label>
     <div class="actions">
-      <div class="hsearch">
-        <input class="search" type="search" placeholder="Rechercher un aliment, une marque…" aria-label="Rechercher" tabindex="-1">
-        <button class="icon-btn" data-act="search" aria-label="Rechercher" title="Rechercher">🔍</button>
-      </div>
       <a class="icon-btn" href="https://www.coursesu.com/" target="_blank" rel="noopener" aria-label="Ouvrir Courses U (vérifier la connexion)" title="Ouvrir Courses U">🛒</a>
       <button class="icon-btn" data-act="scan" aria-label="Scanner un code-barres" title="Scanner">📷</button>
       <button class="icon-btn" data-act="settings" aria-label="Réglages" title="Réglages">⚙️</button>
@@ -407,11 +406,9 @@ function renderShell() {
       renderContent();
     }
   };
-  root.onkeydown = (e) => { if (e.key === 'Escape' && e.target.matches('.search')) toggleSearch(false, true); };
-  root.addEventListener('focusout', (e) => {
-    // Barre vide et on clique ailleurs : elle se replie
-    if (e.target.matches('.search') && !e.target.value && !e.relatedTarget?.closest('.hsearch')) setTimeout(() => toggleSearch(false), 120);
-  });
+  root.onkeydown = (e) => {
+    if (e.key === 'Escape' && e.target.matches('.search')) { e.target.value = ''; state.q = ''; renderContent(); e.target.blur(); }
+  };
   toolbarView = null;
 }
 
@@ -469,22 +466,6 @@ function renderChips() {
   const btn = document.querySelector('.filter-btn');
   btn.classList.toggle('on', active);
   $('#filter-label').textContent = active ? (chips.find(([v]) => v === state.cat)?.[1] || '') : '';
-}
-
-// Loupe de l'en-tête : la barre se déploie vers la gauche, « Garde-manger » s'efface
-function toggleSearch(open, clear = false) {
-  const top = document.querySelector('.topbar');
-  const input = document.querySelector('.hsearch .search');
-  if (!top || !input) return;
-  const show = open ?? !top.classList.contains('searching');
-  if (!show && input.value && !clear) return; // une recherche en cours reste affichée
-  top.classList.toggle('searching', show);
-  input.tabIndex = show ? 0 : -1;
-  if (show) setTimeout(() => input.focus(), 60);
-  else {
-    if (clear || input.value) { input.value = ''; state.q = ''; renderContent(); }
-    input.blur();
-  }
 }
 
 function toggleFilter(open) {
@@ -652,10 +633,6 @@ async function onClick(e) {
     return renderView();
   }
   if (t.dataset.act === 'filter') return toggleFilter();
-  if (t.dataset.act === 'search') {
-    const top = document.querySelector('.topbar');
-    return toggleSearch(!top.classList.contains('searching'), true);
-  }
 
   const id = t.closest('[data-id]')?.dataset.id;
   const it = id ? state.items.find((x) => x.id === id) : null;
