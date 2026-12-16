@@ -139,6 +139,46 @@ begin
   return found;
 end $$;
 
+-- Photos des produits Courses U (récupérées par Claude sur la fiche produit)
+-- Aliments qui ont un lien Courses U mais pas encore de photo Courses U ni de photo prise par l'utilisateur
+create or replace function public.get_photo_todo(p_token text)
+returns table (id uuid, name text, u_url text)
+language sql security definer set search_path = public as $$
+  select i.id, i.name, i.u_url
+  from public.items i
+  join public.agent_tokens t on t.owner = i.owner and t.token = p_token
+  where i.u_url is not null and (i.image_url is null or i.image_url not like 'data:%')
+  order by i.name
+$$;
+
+-- Enregistre la photo (data URL JPEG) ; ne remplace jamais une photo prise par l'utilisateur.
+-- Complète aussi le code-barres s'il est vide.
+create or replace function public.set_item_image(p_token text, p_id uuid, p_image_url text, p_barcode text default null)
+returns boolean
+language plpgsql security definer set search_path = public as $$
+declare
+  v_owner uuid;
+begin
+  if p_image_url is null or p_image_url not like 'data:image/%' or length(p_image_url) > 200000 then
+    raise exception 'image invalide';
+  end if;
+  select owner into v_owner from public.agent_tokens where token = p_token;
+  if v_owner is null then
+    raise exception 'jeton invalide';
+  end if;
+  update public.items set
+    image_url = p_image_url,
+    barcode   = coalesce(barcode, nullif(p_barcode, ''))
+  where id = p_id and owner = v_owner
+    and (image_url is null or image_url not like 'data:%');
+  return found;
+end $$;
+
+revoke all on function public.get_photo_todo(text) from public;
+revoke all on function public.set_item_image(text, uuid, text, text) from public;
+grant execute on function public.get_photo_todo(text) to anon, authenticated;
+grant execute on function public.set_item_image(text, uuid, text, text) to anon, authenticated;
+
 revoke all on function public.get_shopping_list(text) from public;
 revoke all on function public.set_cart_status(text, uuid, text, numeric, text, text, text) from public;
 grant execute on function public.get_shopping_list(text) to anon, authenticated;

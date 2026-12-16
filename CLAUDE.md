@@ -27,11 +27,31 @@ Seuls les aliments en **rachat automatique** (`auto_reorder`) sont dans la liste
 5. Ne **jamais** valider la commande, choisir un créneau ni payer : c'est à l'utilisateur de le faire.
 6. Terminer par un récapitulatif : produits ajoutés (quantité, prix si visible), produits introuvables, total du panier affiché.
 
+## Photos des produits Courses U
+
+Les tuiles de l'appli affichent la photo Courses U du produit. Elle se récupère depuis la fiche produit, dans Chrome
+(l'iPad ne peut pas charger les images de Courses U lui-même : elles sont protégées par Cloudflare).
+
+- Liste des aliments à traiter : `node scripts/panier.mjs photos`. À faire aussi pour tout aliment dont on vient d'ouvrir la fiche produit pendant le remplissage du panier.
+- Sur la fiche produit, repérer l'image principale (dont l'URL contient `_H1N1_<id produit U>_`) puis **ouvrir cette image directement dans l'onglet** :
+  `location.href = img.src.split('?')[0] + '?sw=400&sh=400'` (le canvas serait bloqué sur la page produit).
+- Dans l'onglet de l'image, créer une miniature JPEG carrée de 240 px sur fond blanc et la lire :
+  ```js
+  const img = document.images[0], S = 240, c = document.createElement('canvas'); c.width = c.height = S;
+  const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, S, S);
+  const r = Math.min(S / img.naturalWidth, S / img.naturalHeight), w = img.naturalWidth * r, h = img.naturalHeight * r;
+  x.drawImage(img, (S - w) / 2, (S - h) / 2, w, h); c.toDataURL('image/jpeg', 0.72)
+  ```
+- Le nom du fichier commence par le code-barres (EAN 13 chiffres, ex. `5411188110835_H1N1_6153828_S10.png`).
+- Enregistrer : `node scripts/panier.mjs photo <id> "<data:image/jpeg;base64,…>" <ean>`.
+  Une photo prise par l'utilisateur dans l'appli n'est jamais remplacée.
+
 ## Mode automatique (tâche planifiée)
 
-1. Exécuter `node scripts/panier.mjs a-faire`. S'il affiche `0`, **s'arrêter immédiatement** sans ouvrir Chrome ni rien faire d'autre.
+1. Exécuter `node scripts/panier.mjs a-faire` et `node scripts/panier.mjs photos`. Si le premier affiche `0` et le second `[]`, **s'arrêter immédiatement** sans ouvrir Chrome ni rien faire d'autre.
 2. Sinon, suivre la procédure ci-dessus, avec ces différences (personne n'est là pour répondre) :
    - en cas de doute entre plusieurs produits, ne pas choisir : `introuvable <id> "Choix du produit à confirmer"` (l'utilisateur ajoutera le lien Courses U dans la fiche) ;
    - si Courses U demande une connexion, un code reçu par email ou une vérification anti-robot, s'arrêter sans rien marquer : la prochaine vérification réessaiera ;
    - ignorer les lignes `not_found` (elles attendent une correction de l'utilisateur).
-3. Fermer les onglets ouverts et terminer par un récapitulatif court.
+3. Récupérer les photos manquantes (section « Photos des produits Courses U »).
+4. Fermer les onglets ouverts et terminer par un récapitulatif court.
