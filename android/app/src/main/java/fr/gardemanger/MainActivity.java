@@ -119,11 +119,14 @@ public class MainActivity extends Activity {
         root.addView(appView, new FrameLayout.LayoutParams(-1, -1));
         root.addView(alertBar, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
         // Android 15 affiche l'appli sous les barres système : on garde la place des barres
-        root.setOnApplyWindowInsetsListener((v, insets) -> {
-            android.graphics.Insets bars = insets.getInsets(android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.ime());
-            v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
-            return android.view.WindowInsets.CONSUMED;
-        });
+        // Android 15+ (plein écran imposé) : on décale le contenu des barres système et du clavier ; avant, la fenêtre s'en charge seule
+        if (android.os.Build.VERSION.SDK_INT >= 35) {
+            root.setOnApplyWindowInsetsListener((v, insets) -> {
+                android.graphics.Insets bars = insets.getInsets(android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.ime());
+                v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+                return android.view.WindowInsets.CONSUMED;
+            });
+        }
         root.setBackgroundColor(Color.parseColor("#2e7d4f"));
         setContentView(root);
 
