@@ -437,8 +437,8 @@ function renderContent() {
    ========================================================= */
 function pic(it) {
   const emoji = CAT_EMOJI[it.category] || '📦';
-  if (it.image_url) return `<img src="${esc(it.image_url)}" alt="" loading="lazy" onerror="this.replaceWith(document.createTextNode('${emoji}'))">`;
-  return emoji;
+  if (it.image_url) return `<img src="${esc(it.image_url)}" alt="" loading="lazy" onerror="this.outerHTML='<span>${emoji}</span>'">`;
+  return `<span>${emoji}</span>`;
 }
 
 function flags(it) {

@@ -52,6 +52,11 @@ public class MainActivity extends Activity {
     WebView appView, workerView;
     private LinearLayout workerPanel;
     private TextView alertBar, panelTitle;
+    private final Runnable retryApp = () -> appView.loadUrl(APP_URL);
+    private static final String OFFLINE_HTML = "<!doctype html><meta name=viewport content='width=device-width'>"
+            + "<body style='font-family:sans-serif;display:grid;place-items:center;height:90vh;margin:0;background:#f4f3ef;color:#1d2420;text-align:center'>"
+            + "<div><div style='font-size:64px'>📶</div><h2>Pas de connexion Internet</h2>"
+            + "<p>Connectez la tablette au Wi-Fi.<br>Garde-manger réessaie tout seul toutes les 15 secondes.</p></div></body>";
     private TextRecognizer ocr; // ML Kit, créé au premier usage
     private static final String PANEL_HINT = "Courses U — connectez-vous ou passez la vérification si besoin, puis touchez « Fermer ».";
     private FrameLayout root;
@@ -179,6 +184,15 @@ public class MainActivity extends Activity {
 
             @Override
             public void onPageFinished(WebView v, String url) { appUrl = url; }
+
+            /** Pas d'Internet au premier lancement : message clair et nouvel essai toutes les 15 s. */
+            @Override
+            public void onReceivedError(WebView v, WebResourceRequest r, android.webkit.WebResourceError e) {
+                if (!r.isForMainFrame() || !isHost(r.getUrl(), APP_HOST)) return;
+                v.loadDataWithBaseURL(null, OFFLINE_HTML, "text/html", "utf-8", null);
+                ui.removeCallbacks(retryApp);
+                ui.postDelayed(retryApp, 15000);
+            }
         });
         appView.setWebChromeClient(new WebChromeClient() {
             @Override

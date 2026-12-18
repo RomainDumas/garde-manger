@@ -41,6 +41,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .topbar {
   position: sticky; top: 0; z-index: 10;
   padding: calc(10px + var(--safe-top)) 20px 10px;
+  background: var(--bg);
   background: color-mix(in srgb, var(--bg) 88%, transparent);
   backdrop-filter: saturate(1.4) blur(14px); -webkit-backdrop-filter: saturate(1.4) blur(14px);
   border-bottom: 1px solid var(--line);
@@ -96,16 +97,22 @@ main { max-width: 1100px; margin: 0 auto; padding: 16px 20px; }
   position: relative; background: var(--card); border: 1px solid var(--line); border-radius: 18px;
   box-shadow: var(--shadow); display: flex; flex-direction: column; overflow: hidden;
 }
-.tile.crit { border-color: color-mix(in srgb, var(--crit) 55%, var(--line)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--crit) 35%, transparent); }
-.tile.incart { border-color: color-mix(in srgb, var(--blue) 50%, var(--line)); }
+.tile.crit { border-color: var(--crit); border-color: color-mix(in srgb, var(--crit) 55%, var(--line)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--crit) 35%, transparent); }
+.tile.incart { border-color: var(--blue); border-color: color-mix(in srgb, var(--blue) 50%, var(--line)); }
 .tile-img {
   aspect-ratio: 1 / 0.82; display: grid; place-items: center; background: #fff; font-size: 54px;
   border-bottom: 1px solid var(--line); overflow: hidden;
 }
 :root[data-theme="dark"] .tile-img { background: #262c29; }
 .tile-img img { width: 100%; height: 100%; object-fit: contain; padding: 8px; }
+/* WebView anciens (Android 11 non mis à jour, Chrome < 88) : pas d'aspect-ratio */
+@supports not (aspect-ratio: 1) {
+  .tile-img { position: relative; height: 0; padding-top: 82%; }
+  .tile-img > * { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: grid; place-items: center; }
+}
 .tile-more {
   position: absolute; top: 6px; right: 6px; width: 38px; height: 38px; border-radius: 50%; border: 0;
+  background: var(--card);
   background: color-mix(in srgb, var(--card) 88%, transparent); box-shadow: 0 1px 4px rgba(0,0,0,.15);
   font-size: 20px; font-weight: 700; line-height: 1; cursor: pointer; color: var(--text); z-index: 2;
 }
