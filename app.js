@@ -439,7 +439,28 @@ function renderContent() {
   const html = activationNotice() + (state.view === 'buy' ? viewBuy() : state.view === 'expiry' ? viewExpiry() : viewStock());
   if (html === el.lastHtml) return; // rien de neuf : remplacer une tuile sous le doigt ferait perdre l'appui
   el.lastHtml = html;
-  el.innerHTML = html;
+  if (!updateMinis(el, html)) el.innerHTML = html;
+}
+
+// Mêmes tuiles compactes qu'avant : on change seulement le stock, sans recharger les photos (pas de clignotement)
+function updateMinis(el, html) {
+  const old = el.querySelector('.minis');
+  if (!old || !!el.querySelector('.notice') !== html.includes('class="notice"')) return false;
+  const tpl = document.createElement('template');
+  tpl.innerHTML = html;
+  const fresh = tpl.content.querySelector('.minis');
+  if (!fresh || fresh.children.length !== old.children.length) return false;
+  const pairs = [...old.children].map((o, i) => [o, fresh.children[i]]);
+  if (pairs.some(([o, n]) => o.dataset.id !== n.dataset.id)) return false;
+  for (const [o, n] of pairs) {
+    o.className = n.className;
+    o.setAttribute('aria-label', n.getAttribute('aria-label'));
+    const part = (s) => [o.querySelector(s), n.querySelector(s)];
+    const [op, np] = part('.mini-pic');
+    if (op.dataset.src !== np.dataset.src) op.replaceWith(np);
+    for (const s of ['.mini-name', '.mini-qty']) { const [a, b] = part(s); a.className = b.className; a.textContent = b.textContent; }
+  }
+  return true;
 }
 
 // Tablette connectée mais automatisation jamais activée : rien ne partirait au panier, on le dit clairement
@@ -551,6 +572,7 @@ function miniTile(it) {
   const off = isCritical(it) || stockLeft(it) <= 0;
   const name = it.name || 'Infos en attente…';
   return `<button class="mini${off ? ' off' : ''}" data-act="tap" data-id="${esc(it.id)}" aria-label="${esc(name)}, stock : ${esc(left)}. Retirer 1">
+    <span class="mini-pic" data-src="${esc(it.image_url || it.category || '')}" aria-hidden="true">${pic(it)}</span>
     <span class="mini-name">${esc(name)}</span><span class="mini-qty${it.mode === 'level' ? ' word' : ''}">${esc(left)}</span></button>`;
 }
 
@@ -1208,7 +1230,7 @@ function openSettings() {
       </div>
       <label class="switch-row"><span>🌙 Interface sombre</span>
         <span class="switch"><input type="checkbox" data-theme-switch ${isDark() ? 'checked' : ''}><span></span></span></label>
-      <label class="switch-row"><span>🔲 Interface compacte<small>Tuiles collées : le nom et le stock. Un appui retire 1, un appui long permet d’ajouter ou de modifier.</small></span>
+      <label class="switch-row"><span>🔲 Interface compacte<small>Tuiles collées : la photo, le nom et le stock. Un appui retire 1, un appui long permet d’ajouter ou de modifier.</small></span>
         <span class="switch"><input type="checkbox" data-cfg-switch="compact" ${c.compact ? 'checked' : ''}><span></span></span></label>
       <label class="switch-row"><span>💬 Fenêtre d’information en bas<small>Stock critique, stock bas, ajout au panier. Les messages d’erreur restent affichés.</small></span>
         <span class="switch"><input type="checkbox" data-cfg-switch="infoPopups" ${c.infoPopups !== false ? 'checked' : ''}><span></span></span></label>

@@ -308,17 +308,26 @@ main.flush .notice { margin: 12px; }
 .minis { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); border-left: 1px solid var(--line); }
 @media (max-width: 500px) { .minis { grid-template-columns: repeat(3, 1fr); } }
 .mini {
-  min-height: 124px; min-width: 0; margin: 0; padding: 12px 8px; border: 0; border-radius: 0;
+  position: relative; overflow: hidden; height: 164px; min-width: 0; margin: 0; padding: 0; border: 0; border-radius: 0;
   border-right: 1px solid var(--line); border-bottom: 1px solid var(--line);
-  background: var(--card); color: var(--text); cursor: pointer;
-  display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 8px;
+  background: #fff; color: var(--text); cursor: pointer;
+  display: flex; flex-direction: column; align-items: stretch; justify-content: space-between;
   touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
 }
-.mini:active { background: var(--brand-soft); }
-.mini-name { font-size: 16px; font-weight: 600; line-height: 1.2; text-align: center; max-width: 100%; overflow-wrap: anywhere;
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.mini-qty { font-size: 42px; font-weight: 700; line-height: 1; }
-.mini-qty.word { font-size: 24px; line-height: 42px; }
-.mini.off { background: #cdd1ce; color: #59605c; }
-:root[data-theme="dark"] .mini.off { background: #0a0c0b; color: #7d8681; }
+:root[data-theme="dark"] .mini { background: #262c29; }
+/* Photo en fond, nom et stock par-dessus sur un voile */
+.mini-pic { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: grid; place-items: center; font-size: 64px; pointer-events: none; }
+.mini-pic img { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; }
+.mini-name, .mini-qty { position: relative; background: rgba(255,255,255,.86); }
+:root[data-theme="dark"] .mini-name, :root[data-theme="dark"] .mini-qty { background: rgba(18,21,20,.82); }
+.mini-name { padding: 6px 8px; font-size: 15px; font-weight: 650; line-height: 1.2; text-align: center; overflow-wrap: anywhere; }
+.mini-qty { align-self: flex-end; min-width: 52px; padding: 6px 10px; text-align: center; font-size: 36px; font-weight: 750; line-height: 1; }
+.mini-qty.word { font-size: 20px; }
+.mini:active .mini-name, .mini:active .mini-qty { background: var(--brand); color: #fff; }
+/* Seuil critique ou zéro : tuile grisée */
+.mini.off { background: #c4c8c5; color: #4d5450; }
+.mini.off .mini-pic { filter: grayscale(1); opacity: .3; }
+.mini.off .mini-name, .mini.off .mini-qty { background: rgba(196,200,197,.8); }
+:root[data-theme="dark"] .mini.off { background: #0a0c0b; color: #949d98; }
+:root[data-theme="dark"] .mini.off .mini-name, :root[data-theme="dark"] .mini.off .mini-qty { background: rgba(10,12,11,.8); }
 .switch-row small { display: block; font-size: 13px; font-weight: 400; color: var(--muted); }
