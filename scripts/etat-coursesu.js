@@ -32,7 +32,10 @@
   const named = /\b(hyper|super|march[ée])\s+u\b|\bu\s+express\b|\butile\b/i;
   const store = canAdd || (!noStore && storeEls.some((e) => (vis(e) && e.textContent.trim().length > 0) || named.test(e.textContent)));
   const profile = [...document.querySelectorAll('.profile-name, .fake-ark-profile-block')].find(vis);
-  const logged = !!profile && !/se connecter/i.test(profile.textContent);
+  const asksLogin = !!profile && /se connecter/i.test(profile.textContent);
+  const auth = !!document.querySelector('.user-isauthenticated');
+  const logged = auth || (!!profile && !asksLogin);
+  const loggedOut = !auth && asksLogin; // signe explicite : une page pas encore affichée n'est ni l'un ni l'autre
   return {
     url: location.origin + location.pathname,
     challenge,
@@ -42,5 +45,6 @@
     canAdd,
     store,
     logged,
+    loggedOut,
   };
 })()
