@@ -301,12 +301,14 @@ public class MainActivity extends Activity {
         String info;
         if (st.optBoolean("challenge")) info = "⚠️ Vérification anti-robot : passez-la, puis touchez « Fermer ».";
         else if (!st.optBoolean("store")) info = "⚠️ Aucun magasin choisi : connectez-vous et choisissez votre drive, sinon rien ne peut être ajouté au panier.";
-        else if (!st.optBoolean("logged")) info = "Magasin choisi : le panier se remplit, mais vous n’êtes pas connecté. Connectez-vous pour le retrouver sur votre compte et commander.";
+        else if (!st.optBoolean("logged")) info = "⚠️ Magasin choisi, mais vous n’êtes pas connecté : les ajouts au panier attendent votre connexion.";
         else info = "✓ Connecté à Courses U, magasin choisi : l’ajout automatique au panier fonctionne.";
         panelTitle.setText(info);
+        boolean ready = !st.optBoolean("challenge") && st.optBoolean("store") && st.optBoolean("logged");
+        if (ready) auto.sessionOk();
         if ("login".equals(panelMode)) {
-            if (!st.optBoolean("challenge") && st.optBoolean("store")) { // le magasin suffit pour remplir le panier
-                toastInApp("Courses U : magasin choisi, l’ajout automatique reprend");
+            if (ready) {
+                toastInApp("Courses U : connecté, l’ajout automatique reprend");
                 ui.postDelayed(this::hideWorker, 1200);
                 panelMode = "manual";
             }

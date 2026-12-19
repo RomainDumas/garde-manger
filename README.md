@@ -73,6 +73,9 @@ par-dessus tant que cette clé est conservée.
   (aussi avec « Vérifier maintenant »). Les changements de prix apparaissent dans le journal.
 - **🛒 en haut** : ouvre Courses U. Sur la tablette, le bandeau vert indique si vous êtes connecté et si le magasin est choisi.
 - **Produits occasionnels** : décochez « Rachat automatique » dans la fiche. Ils sont seulement signalés « Stock bas ».
+- **Session Courses U** : toutes les 2 h 30 environ, et avant chaque série d'ajouts, la tablette ouvre Courses U en arrière-plan.
+  Cela peut prolonger la session et vérifie que le compte est connecté et le magasin choisi. Si vous êtes déconnecté, un bandeau
+  rouge s'affiche et les ajouts attendent : rien ne part dans un panier anonyme. Le journal (⚙️) note les déconnexions.
 - **Connexion Courses U** : si la session expire ou si une vérification anti-robot apparaît, un bandeau rouge s'affiche.
   Touchez-le, connectez-vous : le panneau se referme tout seul et l'ajout automatique reprend.
 - **« Ajouter sur U »** sur une tuile ouvre Courses U dans l'appli pour ajouter vous-même : dès que la quantité augmente

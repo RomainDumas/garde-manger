@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Looper;
+import android.webkit.CookieManager;
 import android.webkit.WebView;
 
 import org.json.JSONArray;
@@ -60,6 +61,11 @@ class Automation {
     private static final long REFRESH_SKIP = 20 * 3600_000L;
     private volatile String state = "Démarrage…";
     private volatile long lastRun;
+    // Visite de Courses U en fond : garde la session active et vérifie compte + magasin
+    private static final String VISIT_URL = "https://www.coursesu.com/";
+    private static final long VISIT_PERIOD = 150 * 60_000L, VISIT_RETRY = 30 * 60_000L;
+    private static final long SESSION_FRESH = 10 * 60_000L; // avant un ajout, la connexion doit avoir été vue depuis moins de 10 min
+    private volatile long sessionOkAt, nextVisit;
     private volatile String extractor, cartScript, stateScript;
     private long scriptsAt;
     private Job current;
@@ -71,6 +77,7 @@ class Automation {
         double oldPrice = Double.NaN;
         int target;
         boolean evaluated;
+        int waits;
         final AtomicBoolean closed = new AtomicBoolean(false);
     }
 
@@ -81,6 +88,11 @@ class Automation {
         extractor = prefs.getString("extractor", null);
         cartScript = prefs.getString("cartScript", null);
         stateScript = prefs.getString("stateScript", null);
+        nextVisit = prefs.getLong("nextVisit", 0);
+        try {
+            JSONArray old = new JSONArray(prefs.getString("journal", "[]"));
+            for (int i = 0; i < old.length(); i++) journal.add(old.getJSONObject(i));
+        } catch (JSONException ignored) { }
     }
 
     private final Runnable tick = new Runnable() {
@@ -123,6 +135,7 @@ class Automation {
             needUser = false;
             cartBlocked = false;
             forceRefresh = true;
+            nextVisit = 0;
             act.hideAlert();
             if (!busy && !pausedForUser) cycle();
         });
@@ -136,7 +149,26 @@ class Automation {
         busy = false;
     }
 
+    /** Connexion et magasin constatés sur une page Courses U (visite en fond ou panneau). */
+    void sessionOk() {
+        long now = System.currentTimeMillis();
+        if (now - sessionOkAt < 30_000) return; // le panneau ouvert le signale toutes les 1,5 s
+        sessionOkAt = now;
+        planVisit(VISIT_PERIOD);
+        if (prefs.getLong("loggedSince", 0) == 0) {
+            prefs.edit().putLong("loggedSince", now).apply();
+            log("✓ Connecté à Courses U, magasin choisi");
+        }
+        CookieManager.getInstance().flush(); // la connexion survit à un redémarrage de la tablette
+    }
+
+    private void planVisit(long delay) {
+        nextVisit = System.currentTimeMillis() + delay;
+        prefs.edit().putLong("nextVisit", nextVisit).apply();
+    }
+
     void resumeFromUser() {
+        if (cartBlocked && System.currentTimeMillis() - sessionOkAt > SESSION_FRESH) nextVisit = 0; // toujours déconnecté ? on revérifie
         pausedForUser = false;
         needUser = false;
         cartBlocked = false;
@@ -163,6 +195,7 @@ class Automation {
         try { e.put("t", System.currentTimeMillis()); e.put("msg", msg); } catch (JSONException ignored) { }
         journal.addFirst(e);
         while (journal.size() > 40) journal.removeLast();
+        prefs.edit().putString("journal", new JSONArray(journal).toString()).apply();
     }
 
     private boolean skipped(String key) {
@@ -207,6 +240,13 @@ class Automation {
                         }
                         if (!skipped("enrich" + j.id)) jobs.add(j);
                     }
+                }
+                // Visite en fond quand c'est l'heure, et toujours avant un ajout si la connexion n'a pas été vue récemment
+                long now = System.currentTimeMillis();
+                if (doCart && !cartBlocked && (now >= nextVisit || (!cartJobs.isEmpty() && now - sessionOkAt > SESSION_FRESH))) {
+                    Job v = new Job();
+                    v.kind = "visit"; v.id = ""; v.name = "visite de Courses U"; v.url = VISIT_URL;
+                    jobs.add(v);
                 }
                 jobs.addAll(cartJobs); // les fiches d'abord : elles ne demandent pas de connexion
                 int hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
@@ -276,6 +316,7 @@ class Automation {
             if (j.closed.compareAndSet(false, true)) {
                 skip.put(j.kind + j.id, System.currentTimeMillis() + RETRY);
                 log("Délai dépassé : " + label(j));
+                if (j.kind.equals("visit")) visitFailed();
                 done(j);
             }
         }, JOB_TIMEOUT);
@@ -295,18 +336,78 @@ class Automation {
 
     private void evaluate(Job j) {
         if (current != j || j.evaluated || j.closed.get()) return;
-        j.evaluated = true;
         String title = worker.getTitle() == null ? "" : worker.getTitle();
+        // « Un instant… » se termine souvent seul : on patiente sans rien toucher (environ 20 s), puis on demande à l'utilisateur
+        if (CHALLENGE.matcher(title).find() && j.waits++ < 6) {
+            pendingEval = () -> evaluate(j);
+            ui.postDelayed(pendingEval, 3000);
+            return;
+        }
+        j.evaluated = true;
         String url = worker.getUrl() == null ? "" : worker.getUrl();
         if (CHALLENGE.matcher(title).find()) { askUser(j, "Courses U demande une vérification — touchez ici"); return; }
         if (url.contains("login") || url.contains("connexion")) { needLogin(j); return; }
 
+        if (j.kind.equals("visit")) { checkSession(j, 0); return; }
         if (!j.kind.equals("cart")) {
             worker.evaluateJavascript(extractor, v -> io.execute(() -> handleEnrich(j, v)));
         } else {
             worker.evaluateJavascript("window.__gmResult=null;(" + cartScript.trim() + ")({target:" + j.target + "});void 0", null);
             poll(j, 0);
         }
+    }
+
+    /** Lit l'état de la page jusqu'à un signe clair : connecté avec magasin, ou déconnecté / sans magasin. */
+    private void checkSession(Job j, int n) {
+        if (current != j || j.closed.get()) return;
+        worker.evaluateJavascript(stateScript, v -> {
+            if (current != j || j.closed.get()) return;
+            JSONObject st = null;
+            try {
+                Object o = new JSONTokener(v == null ? "null" : v).nextValue();
+                if (o instanceof JSONObject) st = (JSONObject) o;
+            } catch (JSONException ignored) { }
+            if (st != null && st.optBoolean("challenge")) { askUser(j, "Courses U demande une vérification — touchez ici"); return; }
+            boolean store = st != null && st.optBoolean("store");
+            if (st != null && st.optBoolean("logged") && store) {
+                if (!j.closed.compareAndSet(false, true)) return;
+                sessionOk();
+                done(j);
+            } else if (n < 10) {
+                ui.postDelayed(() -> checkSession(j, n + 1), 1500);
+            } else if (st != null && st.optBoolean("loggedOut")) {
+                long since = prefs.getLong("loggedSince", 0);
+                if (since > 0) log("Déconnecté de Courses U (connexion vue pendant " + duration(System.currentTimeMillis() - since) + ")");
+                sessionLost(j);
+            } else if (st != null && st.optBoolean("logged")) { // connecté, mais plus de magasin
+                sessionLost(j);
+            } else {
+                if (!j.closed.compareAndSet(false, true)) return;
+                log("Visite de Courses U : page illisible, nouvel essai dans 30 min");
+                visitFailed();
+                done(j);
+            }
+        });
+    }
+
+    private void sessionLost(Job j) {
+        sessionOkAt = 0;
+        planVisit(VISIT_PERIOD);
+        prefs.edit().remove("loggedSince").apply();
+        needLogin(j);
+    }
+
+    /** Connexion non vérifiée : on ne bloque rien pour un doute, mais les ajouts de ce cycle attendent le prochain essai. */
+    private void visitFailed() {
+        planVisit(VISIT_RETRY);
+        long until = System.currentTimeMillis() + VISIT_RETRY;
+        for (Job q : queue) if (q.kind.equals("cart")) skip.put("cart" + q.id, until);
+        queue.removeIf(q -> q.kind.equals("cart"));
+    }
+
+    private static String duration(long ms) {
+        long h = ms / 3600_000L;
+        return h >= 48 ? (h / 24) + " jours" : h >= 1 ? h + " h" : Math.max(1, ms / 60_000L) + " min";
     }
 
     private void poll(Job j, int n) {
@@ -334,7 +435,7 @@ class Automation {
     /** Connexion ou magasin manquant : le panier attend l'utilisateur, les fiches restantes continuent. */
     private void needLogin(Job j) {
         if (!j.closed.compareAndSet(false, true)) return;
-        String msg = "Courses U : connectez-vous et choisissez votre magasin — touchez ici";
+        String msg = "Reconnectez-vous à Courses U et vérifiez votre magasin : les ajouts au panier attendent — touchez ici";
         if (!cartBlocked) log("Panier en attente : connexion à Courses U nécessaire");
         cartBlocked = true;
         state = "Panier en attente : connectez-vous à Courses U (bandeau rouge)";
