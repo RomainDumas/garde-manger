@@ -28,14 +28,16 @@
   }
   const noStore = [...document.querySelectorAll('[data-no-store-cta], .pdp-no-store-cta')].some((e) => vis(e) && outsideMini(e));
   // En portrait, l'en-tête masque le nom du magasin : on accepte un nom masqué si c'est bien une enseigne U
-  const storeEls = [...document.querySelectorAll('.cu-shipping-methods-store, .cu-store')];
+  // Panier rempli : en-tête à part (.store-information__title). tc_vars.user_logged : connexion, selon la page elle-même.
+  const tc = window.tc_vars || {};
+  const storeEls = [...document.querySelectorAll('.cu-shipping-methods-store, .cu-store, .store-information__title')];
   const named = /\b(hyper|super|march[ée])\s+u\b|\bu\s+express\b|\butile\b/i;
   const store = canAdd || (!noStore && storeEls.some((e) => (vis(e) && e.textContent.trim().length > 0) || named.test(e.textContent)));
   const profile = [...document.querySelectorAll('.profile-name, .fake-ark-profile-block')].find(vis);
   const asksLogin = !!profile && /se connecter/i.test(profile.textContent);
-  const auth = !!document.querySelector('.user-isauthenticated');
+  const auth = !!document.querySelector('.user-isauthenticated') || tc.user_logged === true;
   const logged = auth || (!!profile && !asksLogin);
-  const loggedOut = !auth && asksLogin; // signe explicite : une page pas encore affichée n'est ni l'un ni l'autre
+  const loggedOut = !logged && (asksLogin || vis(document.querySelector('.login-unauthenticated-container'))); // signe explicite : une page pas encore affichée n'est ni l'un ni l'autre
   return {
     url: location.origin + location.pathname,
     challenge,
@@ -44,6 +46,7 @@
     qty,
     canAdd,
     store,
+    noStore: !store && (noStore || location.pathname === '/'), // signe explicite ; l'accueil renvoie vers le magasin quand il est choisi
     logged,
     loggedOut,
   };

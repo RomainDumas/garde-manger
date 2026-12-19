@@ -72,6 +72,7 @@ public class MainActivity extends Activity {
     private final Map<String, Integer> baseQty = new HashMap<>();
     private boolean addDetected;
     private long stateReadyAt;
+    private Boolean panelStore, panelLogged; // dernier état sûr vu dans le panneau (null : pas encore lu)
     private final android.os.Handler ui = new android.os.Handler(android.os.Looper.getMainLooper());
 
     @Override
@@ -250,6 +251,7 @@ public class MainActivity extends Activity {
         addDetected = false;
         stateReadyAt = System.currentTimeMillis() + 3000;
         ui.removeCallbacks(watch);
+        panelStore = panelLogged = null;
         panelTitle.setText(PANEL_HINT);
         ui.postDelayed(watch, 1500);
         auto.pauseForUser();
@@ -298,10 +300,14 @@ public class MainActivity extends Activity {
     private void onPanelState(JSONObject st) {
         if (!workerShown) return;
         // Bandeau du panneau : état de la connexion, mis à jour en continu
+        // Certaines pages ne disent rien du magasin ou du compte : on garde alors le dernier état sûr
+        if (st.optBoolean("store")) panelStore = true; else if (st.optBoolean("noStore")) panelStore = false;
+        if (st.optBoolean("logged")) panelLogged = true; else if (st.optBoolean("loggedOut")) panelLogged = false;
         String info;
         if (st.optBoolean("challenge")) info = "⚠️ Vérification anti-robot : passez-la, puis touchez « Fermer ».";
-        else if (!st.optBoolean("store")) info = "⚠️ Aucun magasin choisi : connectez-vous et choisissez votre drive, sinon rien ne peut être ajouté au panier.";
-        else if (!st.optBoolean("logged")) info = "⚠️ Magasin choisi, mais vous n’êtes pas connecté : les ajouts au panier attendent votre connexion.";
+        else if (Boolean.FALSE.equals(panelStore)) info = "⚠️ Aucun magasin choisi : connectez-vous et choisissez votre drive, sinon rien ne peut être ajouté au panier.";
+        else if (Boolean.FALSE.equals(panelLogged)) info = "⚠️ Magasin choisi, mais vous n’êtes pas connecté : les ajouts au panier attendent votre connexion.";
+        else if (panelStore == null || panelLogged == null) info = PANEL_HINT;
         else info = "✓ Connecté à Courses U, magasin choisi : l’ajout automatique au panier fonctionne.";
         panelTitle.setText(info);
         boolean ready = !st.optBoolean("challenge") && st.optBoolean("store") && st.optBoolean("logged");
