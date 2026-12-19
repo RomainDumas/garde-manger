@@ -429,7 +429,25 @@ function setCount(id, n) { const el = $('#' + id); el.textContent = n || ''; el.
 function renderContent() {
   const el = $('#content');
   if (!el) return;
-  el.innerHTML = state.view === 'buy' ? viewBuy() : state.view === 'expiry' ? viewExpiry() : viewStock();
+  el.innerHTML = activationNotice() + (state.view === 'buy' ? viewBuy() : state.view === 'expiry' ? viewExpiry() : viewStock());
+}
+
+// Tablette connectée mais automatisation jamais activée : rien ne partirait au panier, on le dit clairement
+function activationNotice() {
+  if (!window.GMAndroid || !state.store?.currentToken) return '';
+  let s = {};
+  try { s = JSON.parse(window.GMAndroid.status()); } catch { /* ignore */ }
+  if (s.enabled !== false) return '';
+  return `<div class="notice" role="alert"><span>⚠️ <b>L’ajout automatique n’est pas activé sur cette tablette.</b> Rien ne sera mis au panier Courses U.</span><button class="btn primary" data-act="android-on">Activer</button></div>`;
+}
+
+async function activateAndroid() {
+  try {
+    window.GMAndroid.setToken(await state.store.currentToken());
+    if (!JSON.parse(window.GMAndroid.status()).enabled) throw new Error('la tablette n’a pas enregistré l’activation');
+    toast('Automatisation activée sur cette tablette');
+    renderContent();
+  } catch (er) { toast(`Échec de l’activation : ${er.message || er}`); }
 }
 
 /* =========================================================
@@ -573,6 +591,7 @@ async function onClick(e) {
   const id = t.closest('[data-id]')?.dataset.id;
   const it = id ? state.items.find((x) => x.id === id) : null;
   switch (t.dataset.act) {
+    case 'android-on': return activateAndroid();
     case 'add': return openItem(null);
     case 'settings': return openSettings();
     case 'edit': closeDialog('#dlg-quick'); return openItem(it);
@@ -1169,9 +1188,7 @@ ${window.GMAndroid ? `<section class="settings-section">
     if (a === 'reset-demo' && confirm('Remettre les données de démonstration ?')) { localStorage.removeItem('gm.demo.items'); location.reload(); }
     if (a === 'change-project') { saveConfig({ mode: null }); location.reload(); }
     if (a === 'export') exportData();
-    if (a === 'android-on') {
-      try { window.GMAndroid.setToken(await state.store.currentToken()); toast('Automatisation activée sur cette tablette'); setTimeout(androidStatus, 800); } catch (er) { toast(`Échec : ${er.message || er}`); }
-    }
+    if (a === 'android-on') { await activateAndroid(); setTimeout(androidStatus, 800); }
     if (a === 'android-run') { window.GMAndroid.runNow(); toast('Vérification lancée'); setTimeout(androidStatus, 1500); }
     if (a === 'android-u') { $('#dlg-settings').close(); window.GMAndroid.openCoursesU(); }
   };
