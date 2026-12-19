@@ -27,8 +27,10 @@
     }
   }
   const noStore = [...document.querySelectorAll('[data-no-store-cta], .pdp-no-store-cta')].some((e) => vis(e) && outsideMini(e));
-  const storeEl = document.querySelector('.cu-shipping-methods-store');
-  const store = canAdd || (vis(storeEl) && storeEl.textContent.trim().length > 0 && !noStore);
+  // En portrait, l'en-tête masque le nom du magasin : on accepte un nom masqué si c'est bien une enseigne U
+  const storeEls = [...document.querySelectorAll('.cu-shipping-methods-store, .cu-store')];
+  const named = /\b(hyper|super|march[ée])\s+u\b|\bu\s+express\b|\butile\b/i;
+  const store = canAdd || (!noStore && storeEls.some((e) => (vis(e) && e.textContent.trim().length > 0) || named.test(e.textContent)));
   const profile = [...document.querySelectorAll('.profile-name, .fake-ark-profile-block')].find(vis);
   const logged = !!profile && !/se connecter/i.test(profile.textContent);
   return {
