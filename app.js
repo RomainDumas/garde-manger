@@ -296,7 +296,7 @@ async function boot() {
 async function startApp() {
   renderShell();
   await reload();
-  state.store.subscribe(debounce(reload, 300));
+  state.store.subscribe(reloadSoon);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) reload(); });
   const net = () => { $('#net').hidden = navigator.onLine; };
   window.addEventListener('online', () => { net(); reload(); });
@@ -304,10 +304,15 @@ async function startApp() {
   net();
 }
 
+const reloadSoon = debounce(() => reload(), 300);
 async function reload() {
   try {
     const before = new Map(state.items.map((it) => [it.id, it]));
-    state.items = await state.store.list();
+    const seq = saveSeq;
+    const list = await state.store.list();
+    // Un enregistrement est passé entre-temps : cette liste est peut-être déjà périmée, on relira juste après
+    if (saving.size || seq !== saveSeq) return reloadSoon();
+    state.items = list;
     if (before.size) announceCartChanges(before);
     localStorage.setItem('gm.cache', JSON.stringify(state.items));
   } catch (e) {
@@ -399,6 +404,7 @@ function renderShell() {
   </header>
   <main><div id="content"></div></main>`;
   root.onclick = onClick;
+  bindLongPress();
   root.oninput = (e) => {
     if (e.target.matches('.search')) {
       state.q = e.target.value;
@@ -429,7 +435,11 @@ function setCount(id, n) { const el = $('#' + id); el.textContent = n || ''; el.
 function renderContent() {
   const el = $('#content');
   if (!el) return;
-  el.innerHTML = activationNotice() + (state.view === 'buy' ? viewBuy() : state.view === 'expiry' ? viewExpiry() : viewStock());
+  el.parentElement.classList.toggle('flush', !!state.cfg.compact && state.view === 'stock');
+  const html = activationNotice() + (state.view === 'buy' ? viewBuy() : state.view === 'expiry' ? viewExpiry() : viewStock());
+  if (html === el.lastHtml) return; // rien de neuf : remplacer une tuile sous le doigt ferait perdre l'appui
+  el.lastHtml = html;
+  el.innerHTML = html;
 }
 
 // Tablette connectée mais automatisation jamais activée : rien ne partirait au panier, on le dit clairement
@@ -530,7 +540,18 @@ function viewStock() {
   const q = state.q.trim().toLowerCase();
   let list = state.items.filter((it) => !q || [it.name, it.brand, it.barcode, it.category].some((v) => (v || '').toLowerCase().includes(q)));
   if (!list.length) return empty('🔍', 'Aucun aliment ne correspond.');
-  return tiles(list.sort(byName));
+  list.sort(byName);
+  return state.cfg.compact ? `<div class="minis">${list.map(miniTile).join('')}</div>` : tiles(list);
+}
+
+// Interface compacte : le nom, le stock ; grisée au seuil critique ou à zéro
+const stockLeft = (it) => (it.mode === 'level' ? num(it.level, 3) : num(it.qty));
+function miniTile(it) {
+  const left = it.mode === 'level' ? LEVELS[num(it.level, 3)] : fmt(it.qty);
+  const off = isCritical(it) || stockLeft(it) <= 0;
+  const name = it.name || 'Infos en attente…';
+  return `<button class="mini${off ? ' off' : ''}" data-act="tap" data-id="${esc(it.id)}" aria-label="${esc(name)}, stock : ${esc(left)}. Retirer 1">
+    <span class="mini-name">${esc(name)}</span><span class="mini-qty${it.mode === 'level' ? ' word' : ''}">${esc(left)}</span></button>`;
 }
 
 function viewBuy() {
@@ -599,6 +620,10 @@ async function onClick(e) {
     case 'inc': return it.mode === 'level'
       ? patch(it, { level: Math.min(3, num(it.level, 3) + 1) })
       : patch(it, { qty: num(it.qty) + 1 });
+    case 'tap':
+      if (longPress.done) return; // l'appui long a déjà ouvert la fiche rapide
+      if (stockLeft(it) <= 0) return toast(`${it.name} : déjà à zéro. Appui long pour en ajouter.`);
+      // falls through
     case 'dec': {
       const wasMissing = missing(it);
       await patch(it, it.mode === 'level'
@@ -625,22 +650,51 @@ async function onClick(e) {
   }
 }
 
+// Enregistrements en cours, dans l'ordre pour chaque aliment : plusieurs appuis rapides ne s'écrasent pas
+const saving = new Map(); // id → { n: restants, chain, base: dernier état confirmé par le serveur }
+let saveSeq = 0;
 async function patch(it, changes) {
   if (!it) return;
-  const before = { ...it };
+  const q = saving.get(it.id) || { n: 0, chain: Promise.resolve(), base: { ...it } };
+  saving.set(it.id, q);
+  q.n += 1;
+  saveSeq += 1;
   Object.assign(it, changes);
   renderView();
   refreshQuick();
-  try {
-    const saved = await state.store.update(it.id, changes);
+  const run = q.chain.then(() => state.store.update(it.id, changes));
+  q.chain = run.catch(() => {});
+  let error = null;
+  try { q.base = { ...q.base, ...(await run) }; } catch (e) { error = e; }
+  q.n -= 1;
+  saveSeq += 1;
+  if (q.n === 0) {
+    saving.delete(it.id);
     const cur = state.items.find((x) => x.id === it.id);
-    if (cur) Object.assign(cur, saved);
-  } catch (e) {
-    Object.assign(it, before);
+    if (cur) Object.assign(cur, q.base);
     renderView();
     refreshQuick();
-    toast(`Échec de l’enregistrement : ${e.message || e}`);
   }
+  if (error) toast(`Échec de l’enregistrement : ${error.message || error}`);
+}
+
+// Appui long sur une tuile compacte : fiche rapide (ajouter, modifier)
+const longPress = { timer: null, done: false, x: 0, y: 0 };
+function bindLongPress() {
+  const cancel = () => clearTimeout(longPress.timer);
+  root.onpointerdown = (e) => {
+    cancel();
+    longPress.done = false;
+    const id = e.target.closest('.mini')?.dataset.id;
+    if (!id) return;
+    longPress.x = e.clientX;
+    longPress.y = e.clientY;
+    longPress.timer = setTimeout(() => { longPress.done = true; openQuick(id, 'Modifier le stock'); }, 500);
+  };
+  root.onpointermove = (e) => { if (Math.hypot(e.clientX - longPress.x, e.clientY - longPress.y) > 12) cancel(); };
+  root.onpointerup = cancel;
+  root.onpointercancel = cancel;
+  root.oncontextmenu = (e) => { if (e.target.closest('.mini')) e.preventDefault(); };
 }
 
 async function copyList() {
@@ -663,6 +717,7 @@ function closeDialog(sel) { const d = $(sel); if (d?.open) d.close(); }
    ========================================================= */
 let bannerTimer;
 function afterConsume(it, wasMissing) {
+  if (state.cfg.infoPopups === false) return; // masquée dans les réglages
   const cur = state.items.find((x) => x.id === it.id) || it;
   if (!isCritical(cur)) return;
   const miss = missing(cur);
@@ -751,6 +806,7 @@ function announceCartChanges(before) {
     return !old || !inCart(old) || num(old.cart_qty) !== num(it.cart_qty);
   });
   state.localCart.clear();
+  if (state.cfg.infoPopups === false) return;
   if (added.length === 1) toast(`🛒 ${added[0].name} ajouté au panier U`);
   else if (added.length > 1) toast(`🛒 ${added.length} produits ajoutés au panier U`);
 }
@@ -1110,8 +1166,9 @@ function guessCategory(tags) {
 
 /* ---------- Fenêtre « produit trouvé » ---------- */
 let quickId = null;
-function openQuick(id) {
+function openQuick(id, title = 'Produit trouvé') {
   quickId = id;
+  $('#dlg-quick h2').textContent = title;
   refreshQuick();
   $('#dlg-quick').showModal();
 }
@@ -1151,6 +1208,10 @@ function openSettings() {
       </div>
       <label class="switch-row"><span>🌙 Interface sombre</span>
         <span class="switch"><input type="checkbox" data-theme-switch ${isDark() ? 'checked' : ''}><span></span></span></label>
+      <label class="switch-row"><span>🔲 Interface compacte<small>Tuiles collées : le nom et le stock. Un appui retire 1, un appui long permet d’ajouter ou de modifier.</small></span>
+        <span class="switch"><input type="checkbox" data-cfg-switch="compact" ${c.compact ? 'checked' : ''}><span></span></span></label>
+      <label class="switch-row"><span>💬 Fenêtre d’information en bas<small>Stock critique, stock bas, ajout au panier. Les messages d’erreur restent affichés.</small></span>
+        <span class="switch"><input type="checkbox" data-cfg-switch="infoPopups" ${c.infoPopups !== false ? 'checked' : ''}><span></span></span></label>
     </section>
 ${window.GMAndroid ? `<section class="settings-section">
       <h3>📱 Tablette Android</h3>
@@ -1179,6 +1240,7 @@ ${window.GMAndroid ? `<section class="settings-section">
     const k = e.target.dataset.cfg;
     if (k) { saveConfig({ [k]: k === 'alertDays' ? num(e.target.value, 3) : e.target.value.trim() }); renderView(); toast('Réglage enregistré'); }
     if (e.target.matches('[data-theme-switch]')) { saveConfig({ theme: e.target.checked ? 'dark' : 'light' }); applyTheme(); }
+    if (e.target.dataset.cfgSwitch) { saveConfig({ [e.target.dataset.cfgSwitch]: e.target.checked }); hideBanner(); renderView(); }
     if (e.target.dataset.set === 'import') importFile(e.target.files[0]);
     if (e.target.dataset.android) window.GMAndroid.setOption(e.target.dataset.android, e.target.checked);
   };

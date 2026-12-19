@@ -59,10 +59,13 @@ par-dessus tant que cette clé est conservée.
 
 | Onglet | Rôle |
 |---|---|
-| **Stock** | Tuiles photo rangées par rayon : **−** quand vous consommez, **+** quand vous rangez, **⋯** pour la fiche. |
+| **Stock** | Tuiles photo par ordre alphabétique : **−** quand vous consommez, **+** quand vous rangez, **⋯** pour la fiche. |
 | **À racheter** | Ce qui manque (avec « 1 sur 2 au panier » si c'est partiel), puis ce qui est déjà au panier Courses U, et un total estimé. |
 | **Péremption** | Les aliments triés par date, avec une alerte avant la date limite (3 jours par défaut, réglable). |
 
+- **Interface compacte** (⚙️ → Préférences) : tuiles collées avec seulement le nom et le stock. Un appui retire 1, un appui long
+  ouvre la fiche rapide pour ajouter ou modifier. La tuile est grisée au seuil critique ou à zéro. Réglage propre à chaque appareil.
+- **Fenêtre d'information en bas** (⚙️ → Préférences) : peut être masquée ; les messages d'erreur restent affichés.
 - **Rachat automatique** (par défaut) : dès qu'un aliment atteint son seuil, la tablette l'ajoute au panier Courses U dans les
   30 secondes, en arrière-plan. Elle regarde d'abord le vrai panier et n'ajoute que ce qui manque (jusqu'à la quantité cible,
   ou la « quantité à commander »). **Elle ne valide jamais la commande** : créneau et paiement restent à faire par vous.
